@@ -2,6 +2,7 @@ package sessions
 
 import (
 	"image"
+	"net/http"
 
 	"github.com/Achno/gowall/internal/backends/onnx"
 	"github.com/Achno/gowall/utils"
@@ -28,7 +29,7 @@ func (m *U2Net) DownloadURL() string {
 }
 
 func (m *U2Net) Download(opts onnx.DownloadOptions) error {
-	return utils.DownloadUrl(u2netModelURL, opts.DestPath)
+	return utils.DownloadUrl(http.DefaultClient, u2netModelURL, opts.DestPath)
 }
 
 func (m *U2Net) Normalize(img image.Image) ([]ort.Value, error) {

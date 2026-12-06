@@ -2,6 +2,7 @@ package onnx
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -136,7 +137,7 @@ func SetupOnnxRuntime() error {
 	archiveName := filepath.Base(url)
 	archivePath := filepath.Join(destFolder, archiveName)
 
-	if err := utils.DownloadUrl(url, archivePath); err != nil {
+	if err := utils.DownloadUrl(http.DefaultClient, url, archivePath); err != nil {
 		return fmt.Errorf("download: %w", err)
 	}
 	defer os.Remove(archivePath)

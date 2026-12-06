@@ -35,12 +35,12 @@ func OpenURL(url string) error {
 
 }
 
-// downloads a file from a url and places it in a specified destination
-func DownloadUrl(url, dest string) error {
-
-	res, err := http.Get(url)
+// DownloadUrl downloads a file from a url and places it in dest.
+// The file is written to a temp file first, so a failed download never leaves a partial file at dest.
+func DownloadUrl(client *http.Client, url, dest string) (err error) {
+	res, err := client.Get(url)
 	if err != nil {
-		return fmt.Errorf("failed to download file: %v", err)
+		return fmt.Errorf("failed to download file: %w", err)
 	}
 	defer res.Body.Close()
 
@@ -48,17 +48,29 @@ func DownloadUrl(url, dest string) error {
 		return fmt.Errorf("failed to download file: status code %d", res.StatusCode)
 	}
 
-	out, err := os.Create(dest)
+	tmp, err := os.CreateTemp(filepath.Dir(dest), ".download-*")
 	if err != nil {
-		return fmt.Errorf("failed to create file: %v", err)
+		return fmt.Errorf("failed to create file: %w", err)
 	}
-	defer out.Close()
+	defer func() {
+		if err != nil {
+			tmp.Close()
+			os.Remove(tmp.Name())
+		}
+	}()
 
-	_, err = io.Copy(out, res.Body)
-	if err != nil {
-		return fmt.Errorf("failed to write file: %v", err)
+	if _, err = io.Copy(tmp, res.Body); err != nil {
+		return fmt.Errorf("failed to write file: %w", err)
 	}
-
+	if err = tmp.Chmod(0644); err != nil {
+		return fmt.Errorf("failed to set file permissions: %w", err)
+	}
+	if err = tmp.Close(); err != nil {
+		return fmt.Errorf("failed to write file: %w", err)
+	}
+	if err = os.Rename(tmp.Name(), dest); err != nil {
+		return fmt.Errorf("failed to save file: %w", err)
+	}
 	return nil
 }
 

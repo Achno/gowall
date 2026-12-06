@@ -251,7 +251,7 @@ func DownloadAndExtract(url, dest, targetName string, giveExec bool) error {
 	archiveName := filepath.Base(url)
 	archivePath := filepath.Join(dest, archiveName)
 
-	if err := DownloadUrl(url, archivePath); err != nil {
+	if err := DownloadUrl(http.DefaultClient, url, archivePath); err != nil {
 		return fmt.Errorf("download: %w", err)
 	}
 	defer os.Remove(archivePath)

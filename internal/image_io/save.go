@@ -3,9 +3,7 @@ package imageio
 import (
 	"fmt"
 	"image"
-	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -46,38 +44,20 @@ func SaveImage(img image.Image, output ImageWriter, format string, metadata type
 	return encoder(file, img)
 }
 
+// SaveUrlAsImg downloads the image at url into the output folder and returns its path
 func SaveUrlAsImg(url string) (string, error) {
-	extension, err := utils.GetFileExtensionFromURL(url)
+	ext, err := utils.GetFileExtensionFromURL(url)
 	if err != nil {
 		return "", err
 	}
 
-	timestamp := time.Now().Format("20060102-150405")
-	fileName := fmt.Sprintf("wall-%s%s", timestamp, extension)
+	name := fmt.Sprintf("wall-%s%s", time.Now().Format("20060102-150405"), ext)
+	path := filepath.Join(config.GowallConfig.OutputFolder, name)
 
-	path := filepath.Join(config.GowallConfig.OutputFolder, fileName)
-
-	file, err := os.Create(path)
-	if err != nil {
-		return "", fmt.Errorf("could not create file: %w", err)
+	client := &http.Client{Timeout: config.WallpaperDownloadTimeout}
+	if err := utils.DownloadUrl(client, url, path); err != nil {
+		return "", err
 	}
-	defer file.Close()
-
-	resp, err := http.Get(url)
-	if err != nil {
-		return "", fmt.Errorf("could not fetch the URL: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("failed to fetch image: status code %d", resp.StatusCode)
-	}
-
-	_, err = io.Copy(file, resp.Body)
-	if err != nil {
-		return "", fmt.Errorf("could not write to file: %w", err)
-	}
-
 	return path, nil
 }
 

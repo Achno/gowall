@@ -7,17 +7,19 @@ import (
 )
 
 const (
-	Version            = "v0.2.4"
-	OutputFolder       = "Pictures/gowall"
-	configFile         = "config.yml"
-	OCRSchemaFile      = "schema.yml"
-	WallOfTheDayUrl    = "https://www.reddit.com/r/wallpaper/top/.rss"
-	HexCodeVisualUrl   = "https://lawlesscreation.github.io/hex-color-visualiser/"
-	UpscalerBinaryName = "realesrgan-ncnn-vulkan"
-	PngquantBinaryName = "pngquant"
-	EnvFilePath        = ".gowall/.env"
-	OnnxRuntimeVersion = "1.24.4"
-	UploadImageTimeout = 2 * time.Minute
+	Version                  = "v0.2.4"
+	OutputFolder             = "Pictures/gowall"
+	configFile               = "config.yml"
+	OCRSchemaFile            = "schema.yml"
+	WallOfTheDayUrl          = "https://wallhaven.cc/api/v1/search"
+	WallpaperRequestTimeout  = 30 * time.Second
+	WallpaperDownloadTimeout = time.Minute
+	HexCodeVisualUrl         = "https://lawlesscreation.github.io/hex-color-visualiser/"
+	UpscalerBinaryName       = "realesrgan-ncnn-vulkan"
+	PngquantBinaryName       = "pngquant"
+	EnvFilePath              = ".gowall/.env"
+	OnnxRuntimeVersion       = "1.24.4"
+	UploadImageTimeout       = 2 * time.Minute
 	// GifPreviewImageID is the kitty image id every gif preview reuses, so each one replaces the previous in kitty's memory
 	// instead of piling up frames until kitty's image quota is full and animations stop
 	GifPreviewImageID = "7140"

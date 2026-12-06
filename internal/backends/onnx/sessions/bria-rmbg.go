@@ -2,6 +2,7 @@ package sessions
 
 import (
 	"image"
+	"net/http"
 
 	"github.com/Achno/gowall/internal/backends/onnx"
 	"github.com/Achno/gowall/utils"
@@ -28,7 +29,7 @@ func (m *BriaRmBg) DownloadURL() string {
 }
 
 func (m *BriaRmBg) Download(opts onnx.DownloadOptions) error {
-	return utils.DownloadUrl(briaRmBgModelURL, opts.DestPath)
+	return utils.DownloadUrl(http.DefaultClient, briaRmBgModelURL, opts.DestPath)
 }
 
 func (m *BriaRmBg) Normalize(img image.Image) ([]ort.Value, error) {

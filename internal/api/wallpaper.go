@@ -1,90 +1,60 @@
 package api
 
 import (
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 
 	"github.com/Achno/gowall/config"
 	request "github.com/Achno/gowall/pkg/requests"
-	"github.com/PuerkitoBio/goquery"
 )
 
-type redditFeed struct {
-	Entries []struct {
-		Content string `xml:"content"`
-	} `xml:"entry"`
+type wallhavenResponse struct {
+	Data []struct {
+		Path   string `json:"path"`
+		Purity string `json:"purity"`
+	} `json:"data"`
 }
 
 func GetWallpaperOfTheDay() (string, error) {
-	body, err := request.Get[[]byte](request.NewURLClient(0), config.WallOfTheDayUrl+"?t=day",
-		request.WithHeader(request.Header{"User-Agent": "Mozilla/5.0 (compatible; gowall/1.0)"}),
+	return getWallpaperOfTheDay(request.NewURLClient(config.WallpaperRequestTimeout), config.WallOfTheDayUrl)
+}
+
+func getWallpaperOfTheDay(client *request.Client, endpoint string) (string, error) {
+	response, err := request.Get[wallhavenResponse](client, endpoint,
+		request.WithHeader(request.Header{"User-Agent": "gowall/" + config.Version}),
+		request.WithQuery(request.Query{
+			"sorting":  "toplist",
+			"topRange": "1d",
+			"order":    "desc",
+			"purity":   "100",
+			"atleast":  "1920x1080",
+		}),
 	)
 	if err != nil {
 		var statusErr *request.StatusError
 		if errors.As(err, &statusErr) {
-			return "", fmt.Errorf("request failed with status code: %d %s", statusErr.Code, http.StatusText(statusErr.Code))
+			return "", fmt.Errorf("wallhaven: request failed (%s): %w", http.StatusText(statusErr.Code), err)
 		}
-		return "", err
+		return "", fmt.Errorf("wallhaven: could not fetch the daily toplist: %w", err)
 	}
 
-	var feed redditFeed
-	if err := xml.Unmarshal(*body, &feed); err != nil {
-		return "", fmt.Errorf("while reading the reddit feed: %w", err)
-	}
-	if len(feed.Entries) == 0 {
-		return "", fmt.Errorf("could not find a post in the reddit feed")
-	}
-
-	post, err := goquery.NewDocumentFromReader(strings.NewReader(feed.Entries[0].Content))
-	if err != nil {
-		return "", err
-	}
-	if imageURL := firstPostImageURL(post.Selection); imageURL != "" {
-		return imageURL, nil
-	}
-	return "", fmt.Errorf("there wasn't a top wallpaper today :( check later")
-}
-
-func firstPostImageURL(post *goquery.Selection) string {
-	if src, ok := post.Find("img").Attr("src"); ok {
-		if clean := cleanImageURL(src); isRedditImageURL(clean) {
-			return clean
+	// Results are ranked by Wallhaven. Skip unusable entries without changing their order.
+	for _, wallpaper := range response.Data {
+		if wallpaper.Purity != "sfw" {
+			continue
 		}
-	}
-
-	// posts without a thumbnail still have a [link] to the image
-	var found string
-	post.Find("a[href]").EachWithBreak(func(_ int, s *goquery.Selection) bool {
-		if clean := cleanImageURL(s.AttrOr("href", "")); isRedditImageURL(clean) {
-			found = clean
-			return false
+		imageURL, err := url.Parse(wallpaper.Path)
+		if err != nil || imageURL.Scheme != "https" || imageURL.User != nil ||
+			!strings.EqualFold(imageURL.Host, "w.wallhaven.cc") ||
+			!strings.HasPrefix(imageURL.Path, "/full/") ||
+			!config.SupportedImageExtensions[strings.ToLower(path.Ext(imageURL.Path))] {
+			continue
 		}
-		return true
-	})
-	return found
-}
-
-// cleanImageURL turns a preview.redd.it thumbnail into the full size i.redd.it image
-func cleanImageURL(imageURL string) string {
-	parsed, err := url.Parse(strings.TrimSpace(imageURL))
-	if err != nil {
-		return ""
+		return imageURL.String(), nil
 	}
-	if strings.EqualFold(parsed.Hostname(), "preview.redd.it") {
-		parsed.Host, parsed.RawQuery = "i.redd.it", ""
-	}
-	return parsed.String()
-}
-
-func isRedditImageURL(imageURL string) bool {
-	parsed, err := url.Parse(imageURL)
-	if err != nil {
-		return false
-	}
-	host := strings.ToLower(parsed.Hostname())
-	return host == "i.redd.it" || host == "external-preview.redd.it"
+	return "", fmt.Errorf("wallhaven: no safe-for-work wallpaper images found in the daily toplist")
 }

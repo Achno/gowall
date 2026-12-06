@@ -178,9 +178,8 @@ var rootCmd = &cobra.Command{
 			logger.Printf("gowall version: %s\n", config.Version)
 
 		case wallOfTheDayFlag:
-			// logger.Print("Fetching wallpaper of the day...")
 			utils.Spinner.Start()
-			utils.Spinner.Message("Fetching wallpaper of the day...")
+			utils.Spinner.Message("Fetching wallpaper of the day from Wallhaven...")
 			url, err := api.GetWallpaperOfTheDay()
 			utils.HandleError(err, "Could not fetch wallpaper of the day")
 
@@ -225,5 +224,5 @@ func Execute() {
 func init() {
 	cobra.OnInitialize(initConfig)
 	rootCmd.Flags().BoolVarP(&versionFlag, "version", "v", false, "show gowall version")
-	rootCmd.Flags().BoolVarP(&wallOfTheDayFlag, "wall", "w", false, "fetches the wallpaper of the day!")
+	rootCmd.Flags().BoolVarP(&wallOfTheDayFlag, "wall", "w", false, "fetches a top-ranked safe-for-work wallpaper from Wallhaven's daily toplist")
 }

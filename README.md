@@ -38,7 +38,22 @@ printing images directly in the terminal. See [Gowall Terminal Image preview](ht
 - Draw on the Image - Draw borders,grids on the image
 - Remove the background of the image - Pretty self explanatory.
 - Effects - Mirror,Flip,Grayscale,change brightness and more to come!
-- Daily wallpapers - Explore community-voted wallpapers that reset daily.
+- Daily wallpapers - Explore top-ranked safe-for-work wallpapers from Wallhaven's daily toplist.
+
+### Daily wallpaper
+
+Run `gowall -w` (or `gowall --wall`) to preview a top-ranked safe-for-work wallpaper
+from [Wallhaven](https://wallhaven.cc). Gowall requests the past day's toplist,
+with a minimum resolution of 1920×1080, and downloads the first usable full-resolution image.
+No account or API key is required.
+
+The image is saved in your configured output folder (by default `~/Pictures/gowall`).
+After previewing, answer `y` to keep it or `n` to discard it. Previewing respects
+the `EnableImagePreviewing` configuration setting.
+
+The daily toplist can change throughout the day, so repeated runs may select different images.
+Safe-for-work classifications are provided by Wallhaven. Images remain the property of
+their original owners; this feature does not grant redistribution rights.
 
 ---
 

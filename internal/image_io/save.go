@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -47,23 +48,20 @@ func SaveImage(img image.Image, output ImageWriter, format string, metadata type
 }
 
 func SaveUrlAsImg(url string) (string, error) {
+	return saveURLAsImg(url, &http.Client{Timeout: config.WallpaperDownloadTimeout})
+}
+
+func saveURLAsImg(url string, client *http.Client) (string, error) {
 	extension, err := utils.GetFileExtensionFromURL(url)
 	if err != nil {
 		return "", err
 	}
 
-	timestamp := time.Now().Format("20060102-150405")
-	fileName := fmt.Sprintf("wall-%s%s", timestamp, extension)
-
-	path := filepath.Join(config.GowallConfig.OutputFolder, fileName)
-
-	file, err := os.Create(path)
-	if err != nil {
-		return "", fmt.Errorf("could not create file: %w", err)
+	if !config.SupportedImageExtensions[strings.ToLower(extension)] {
+		return "", fmt.Errorf("unsupported image URL extension: %s", extension)
 	}
-	defer file.Close()
 
-	resp, err := http.Get(url)
+	resp, err := client.Get(url)
 	if err != nil {
 		return "", fmt.Errorf("could not fetch the URL: %w", err)
 	}
@@ -73,9 +71,36 @@ func SaveUrlAsImg(url string) (string, error) {
 		return "", fmt.Errorf("failed to fetch image: status code %d", resp.StatusCode)
 	}
 
+	if contentType := resp.Header.Get("Content-Type"); contentType != "" {
+		mediaType, _, err := mime.ParseMediaType(contentType)
+		if err != nil || (!strings.HasPrefix(mediaType, "image/") && mediaType != "application/octet-stream") {
+			return "", fmt.Errorf("expected an image response, got Content-Type %q", contentType)
+		}
+	}
+
+	// Only publish a completed download, and remove temporary files on every failure.
+	file, err := os.CreateTemp(config.GowallConfig.OutputFolder, ".wall-*")
+	if err != nil {
+		return "", fmt.Errorf("could not create file: %w", err)
+	}
+	defer func() {
+		file.Close()
+		os.Remove(file.Name())
+	}()
+
 	_, err = io.Copy(file, resp.Body)
 	if err != nil {
 		return "", fmt.Errorf("could not write to file: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return "", fmt.Errorf("could not close image: %w", err)
+	}
+
+	timestamp := time.Now().Format("20060102-150405")
+	fileName := fmt.Sprintf("wall-%s%s", timestamp, extension)
+	path := filepath.Join(config.GowallConfig.OutputFolder, fileName)
+	if err := os.Rename(file.Name(), path); err != nil {
+		return "", fmt.Errorf("could not save image: %w", err)
 	}
 
 	return path, nil

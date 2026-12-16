@@ -102,7 +102,6 @@ func RunBgCmd(cmd *cobra.Command, args []string) {
 
 	processor := image.NewBackgroundProcessor(strategy, clr)
 
-	// TODO: Limit concurrent CUDA inference for batches based on GPU memory usage.
 	processedImages, err := image.ProcessImgs(processor, imageOps, image.ProcessOptions{
 		Theme:      "",
 		OnComplete: nil,

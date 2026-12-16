@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"strings"
+	"sync"
 
 	ort "github.com/yalue/onnxruntime_go"
 )
@@ -21,6 +22,7 @@ type Session struct {
 	device      Device
 	outputCount int
 	session     *ort.DynamicAdvancedSession
+	cudaMu      sync.Mutex
 }
 
 func NewSession(model Model, device Device) (*Session, error) {
@@ -165,6 +167,12 @@ func (s *Session) Predict(img image.Image) ([]image.Image, error) {
 func (s *Session) Run(inputs, outputs []ort.Value) error {
 	if s == nil || s.session == nil {
 		return fmt.Errorf("session is not initialized")
+	}
+
+	// Serialize CUDA inference while batch workers prepare and decode other images.
+	if s.device == CUDA {
+		s.cudaMu.Lock()
+		defer s.cudaMu.Unlock()
 	}
 
 	err := s.session.Run(inputs, outputs)

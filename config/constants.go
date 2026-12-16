@@ -18,7 +18,7 @@ const (
 	UpscalerBinaryName       = "realesrgan-ncnn-vulkan"
 	PngquantBinaryName       = "pngquant"
 	EnvFilePath              = ".gowall/.env"
-	OnnxRuntimeVersion       = "1.24.4"
+	OnnxRuntimeVersion       = "1.32.0"
 	UploadImageTimeout       = 2 * time.Minute
 	// GifPreviewImageID is the kitty image id every gif preview reuses, so each one replaces the previous in kitty's memory
 	// instead of piling up frames until kitty's image quota is full and animations stop

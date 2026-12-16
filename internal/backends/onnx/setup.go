@@ -1,11 +1,14 @@
 package onnx
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/Achno/gowall/config"
@@ -14,20 +17,62 @@ import (
 	ort "github.com/yalue/onnxruntime_go"
 )
 
-var onnxRuntimeVersion = config.OnnxRuntimeVersion
+const onnxRuntimeVersion = config.OnnxRuntimeVersion
 
-// SharedLibraryName returns the platform-specific shared library name
+type runtimePackage struct {
+	archive     string
+	library     string
+	unversioned string // Windows archive member and legacy cache filename
+}
+
+var cpuPackages = map[string]runtimePackage{
+	"linux":   {archive: "onnxruntime-linux-x64-%s.tgz", library: "libonnxruntime.so.%s"},
+	"darwin":  {archive: "onnxruntime-osx-arm64-%s.tgz", library: "libonnxruntime.%s.dylib"},
+	"windows": {archive: "onnxruntime-win-x64-%s.zip", library: "onnxruntime.%s.dll", unversioned: "onnxruntime.dll"},
+}
+
+// SharedLibraryName returns the versioned filename in gowall's runtime folder.
 func SharedLibraryName() string {
-	switch runtime.GOOS {
-	case "linux":
-		return fmt.Sprintf("libonnxruntime.so.%s", onnxRuntimeVersion)
-	case "darwin":
-		return fmt.Sprintf("libonnxruntime.%s.dylib", onnxRuntimeVersion)
-	case "windows":
-		return "onnxruntime.dll"
-	default:
+	pkg, ok := cpuPackages[runtime.GOOS]
+	if !ok {
 		return ""
 	}
+	return fmt.Sprintf(pkg.library, onnxRuntimeVersion)
+}
+
+// Look for other releases only when the requested runtime is missing.
+func (pkg runtimePackage) previousRuntime(dir string) (string, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read runtime folder: %w", err)
+	}
+
+	pattern := fmt.Sprintf(pkg.library, "%d.%d.%d")
+	var newest [3]int
+	var found string
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if name == pkg.unversioned && found == "" {
+			found = "an unversioned ONNX Runtime"
+			continue
+		}
+		var v [3]int
+		if _, err := fmt.Sscanf(name, pattern, &v[0], &v[1], &v[2]); err != nil {
+			continue
+		}
+		version := fmt.Sprintf("%d.%d.%d", v[0], v[1], v[2])
+		if name == fmt.Sprintf(pkg.library, version) && slices.Compare(v[:], newest[:]) > 0 {
+			newest = v
+			found = "ONNX Runtime " + version
+		}
+	}
+	return found, nil
 }
 
 func ensureRuntimeAvailable() (string, error) {
@@ -35,10 +80,8 @@ func ensureRuntimeAvailable() (string, error) {
 	if err == nil {
 		return runtimePath, nil
 	}
-
-	prompt := fmt.Sprintf("%s ◈ ONNX Runtime is not installed. Would you like to set it up?%s", utils.BlueColor, utils.ResetColor)
-	if !utils.Confirm(prompt) {
-		return "", fmt.Errorf("onnx runtime download declined")
+	if !errors.Is(err, os.ErrNotExist) {
+		return "", err
 	}
 
 	if err := SetupOnnxRuntime(); err != nil {
@@ -98,56 +141,59 @@ func ensureModelAvailable(model Model) (string, error) {
 	return modelPath, nil
 }
 
-func runtimeDownloadURL() (string, error) {
-	urls := map[string]string{
-		"linux":   fmt.Sprintf("https://github.com/microsoft/onnxruntime/releases/download/v%s/onnxruntime-linux-x64-%s.tgz", onnxRuntimeVersion, onnxRuntimeVersion),
-		"darwin":  fmt.Sprintf("https://github.com/microsoft/onnxruntime/releases/download/v%s/onnxruntime-osx-arm64-%s.tgz", onnxRuntimeVersion, onnxRuntimeVersion),
-		"windows": fmt.Sprintf("https://github.com/microsoft/onnxruntime/releases/download/v%s/onnxruntime-win-x64-%s.zip", onnxRuntimeVersion, onnxRuntimeVersion),
-	}
-
-	url, exists := urls[runtime.GOOS]
-	if !exists {
-		return "", fmt.Errorf("unsupported OS: %s. Only available for linux, mac, windows", runtime.GOOS)
-	}
-	return url, nil
-}
-
-// SetupOnnxRuntime downloads and extracts only the ONNX runtime shared library
+// SetupOnnxRuntime installs the CPU runtime alongside any previous versions.
 func SetupOnnxRuntime() error {
 	destFolder := config.GowallConfig.OnnxRuntimeFolderPath
-
-	url, err := runtimeDownloadURL()
-	if err != nil {
-		return err
+	pkg, ok := cpuPackages[runtime.GOOS]
+	if !ok {
+		return fmt.Errorf("unsupported OS: %s", runtime.GOOS)
 	}
 
-	size := utils.GetRemoteFileSize(url)
-	sizeInfo := ""
-	if size != "" {
-		sizeInfo = fmt.Sprintf(" size: %s,", size)
+	archiveName := fmt.Sprintf(pkg.archive, onnxRuntimeVersion)
+	url := fmt.Sprintf("https://github.com/microsoft/onnxruntime/releases/download/v%s/%s", onnxRuntimeVersion, archiveName)
+	if !config.GlobalFlags.Yes {
+		previous, err := pkg.previousRuntime(destFolder)
+		if err != nil {
+			return err
+		}
+		if previous != "" {
+			logger.Printf("Found %s. Your existing runtime and models will be preserved.", previous)
+		}
+		sizeInfo := ""
+		if size := utils.GetRemoteFileSize(url); size != "" {
+			sizeInfo = " (" + size + ")"
+		}
+		prompt := fmt.Sprintf("%s ◈ Download ONNX Runtime %s for CPU%s?%s", utils.BlueColor, onnxRuntimeVersion, sizeInfo, utils.ResetColor)
+		if !utils.Confirm(prompt) {
+			return fmt.Errorf("onnx runtime download declined")
+		}
 	}
-
-	logger.Print(fmt.Sprintf("%s ➜ Downloading ONNX Runtime,%s sit back and relax%s", utils.BlueColor, sizeInfo, utils.ResetColor))
 
 	if err := os.MkdirAll(destFolder, 0755); err != nil {
 		return fmt.Errorf("create destination folder: %w", err)
 	}
 
-	// Download archive to temp location
-	archiveName := filepath.Base(url)
-	archivePath := filepath.Join(destFolder, archiveName)
+	// Only publish the versioned library after extraction has completed.
+	tmp, err := os.MkdirTemp(destFolder, ".onnx-*")
+	if err != nil {
+		return fmt.Errorf("create temporary runtime folder: %w", err)
+	}
+	defer os.RemoveAll(tmp)
 
+	logger.Printf("%s ➜ Downloading ONNX Runtime %s%s", utils.BlueColor, onnxRuntimeVersion, utils.ResetColor)
+	archivePath := filepath.Join(tmp, archiveName)
 	if err := utils.DownloadUrl(http.DefaultClient, url, archivePath); err != nil {
 		return fmt.Errorf("download: %w", err)
 	}
-	defer os.Remove(archivePath)
 
-	// Extract only the shared library
 	libName := SharedLibraryName()
-	libPath := filepath.Join(destFolder, libName)
-
-	if err := utils.ExtractSingleFile(archivePath, libPath, libName); err != nil {
+	member := cmp.Or(pkg.unversioned, libName)
+	libPath := filepath.Join(tmp, libName)
+	if err := utils.ExtractSingleFile(archivePath, libPath, member); err != nil {
 		return fmt.Errorf("extract shared library: %w", err)
+	}
+	if err := os.Rename(libPath, filepath.Join(destFolder, libName)); err != nil {
+		return fmt.Errorf("install shared library: %w", err)
 	}
 
 	logger.Print(utils.BlueColor + " ➜ Process complete. ONNX Runtime setup" + utils.ResetColor)
@@ -163,14 +209,13 @@ func CheckOnnxRuntimeInstalled() (string, error) {
 		return "", fmt.Errorf("unsupported OS: %s", runtime.GOOS)
 	}
 
-	// Library should be directly in the folder now
 	libPath := filepath.Join(destFolder, libName)
-
-	if _, err := os.Stat(libPath); err != nil {
-		if os.IsNotExist(err) {
-			return "", fmt.Errorf("onnx runtime library not found at %s", libPath)
-		}
-		return "", fmt.Errorf("error checking library: %w", err)
+	info, err := os.Stat(libPath)
+	if err != nil {
+		return "", fmt.Errorf("check ONNX runtime: %w", err)
+	}
+	if !info.Mode().IsRegular() || info.Size() == 0 {
+		return "", fmt.Errorf("invalid ONNX runtime library at %s", libPath)
 	}
 
 	return libPath, nil

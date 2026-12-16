@@ -42,7 +42,7 @@ func BuildBgCmd() *cobra.Command {
 	)
 
 	flags.StringVarP(&method, "method", "m", "u2net", "Background removal method. Available methods: "+fmt.Sprint(methods))
-	flags.String("device", string(onnx.CPU), "Inference device for u2net and bria-rmbg (cpu or cuda)")
+	flags.StringP("device", "d", string(onnx.CPU), "Inference device for u2net and bria-rmbg (cpu or cuda)")
 	flags.IntVarP(&maxIter, "iterations", "i", 100, "Maximum iterations for background removal")
 	flags.IntVarP(&numRoutines, "routines", "r", 4, "Number of goroutines to use")
 	flags.Float64VarP(&convergence, "conv", "c", 0.001, "Convergence threshold")

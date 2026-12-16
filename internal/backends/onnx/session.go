@@ -23,8 +23,9 @@ func NewSession(model Model) (*Session, error) {
 		return nil, err
 	}
 
-	if err := ensureEnvironment(runtimePath); err != nil {
-		return nil, err
+	ort.SetSharedLibraryPath(runtimePath)
+	if err := ort.InitializeEnvironment(); err != nil {
+		return nil, fmt.Errorf("initialize onnxruntime: %w", err)
 	}
 
 	modelPath, err := ensureModelAvailable(model)

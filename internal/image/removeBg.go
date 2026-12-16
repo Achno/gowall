@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	bgremoval "github.com/Achno/gowall/internal/backends/bgRemoval"
+	"github.com/Achno/gowall/internal/backends/onnx"
 	types "github.com/Achno/gowall/internal/types"
 )
 
@@ -67,23 +68,18 @@ func IsValidBgStrategy(name string) bool {
 	return false
 }
 
-func GetBgStrategy(method string, maxIter int, convergence float64, sampleRate float64, numRoutines int) (bgremoval.BgRemovalStrategy, func() error, error) {
+func GetBgStrategy(method string, device onnx.Device, kmeans bgremoval.KMeansOptions) (bgremoval.BgRemovalStrategy, func() error, error) {
 	switch method {
 	case "kmeans":
-		return bgremoval.NewKMeansStrategy(bgremoval.KMeansOptions{
-			MaxIter:     maxIter,
-			Convergence: convergence,
-			SampleRate:  sampleRate,
-			NumRoutines: numRoutines,
-		}), nil, nil
+		return bgremoval.NewKMeansStrategy(kmeans), nil, nil
 	case "u2net":
-		strategy, err := bgremoval.NewU2NetStrategy()
+		strategy, err := bgremoval.NewU2NetStrategy(device)
 		if err != nil {
 			return nil, nil, fmt.Errorf("initializing U2Net: %w", err)
 		}
 		return strategy, strategy.Close, nil
 	case "bria-rmbg":
-		strategy, err := bgremoval.NewBriaRmBgStrategy()
+		strategy, err := bgremoval.NewBriaRmBgStrategy(device)
 		if err != nil {
 			return nil, nil, fmt.Errorf("initializing Bria RMBG: %w", err)
 		}

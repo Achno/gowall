@@ -13,11 +13,11 @@ type U2NetStrategy struct {
 	session *onnx.Session
 }
 
-func NewU2NetStrategy() (*U2NetStrategy, error) {
+func NewU2NetStrategy(device onnx.Device) (*U2NetStrategy, error) {
 	model := &sessions.U2Net{}
-	session, err := onnx.NewSession(model)
+	session, err := onnx.NewSession(model, device)
 	if err != nil {
-		return nil, fmt.Errorf("create onnx session: %w", err)
+		return nil, err
 	}
 
 	return &U2NetStrategy{session: session}, nil

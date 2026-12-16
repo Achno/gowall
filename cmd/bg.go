@@ -8,7 +8,9 @@ import (
 	"image/color"
 
 	"github.com/Achno/gowall/config"
+	bgremoval "github.com/Achno/gowall/internal/backends/bgRemoval"
 	cpkg "github.com/Achno/gowall/internal/backends/color"
+	"github.com/Achno/gowall/internal/backends/onnx"
 	"github.com/Achno/gowall/internal/image"
 	imageio "github.com/Achno/gowall/internal/image_io"
 	"github.com/Achno/gowall/internal/logger"
@@ -40,6 +42,7 @@ func BuildBgCmd() *cobra.Command {
 	)
 
 	flags.StringVarP(&method, "method", "m", "u2net", "Background removal method. Available methods: "+fmt.Sprint(methods))
+	flags.String("device", string(onnx.CPU), "Inference device for u2net and bria-rmbg (cpu or cuda)")
 	flags.IntVarP(&maxIter, "iterations", "i", 100, "Maximum iterations for background removal")
 	flags.IntVarP(&numRoutines, "routines", "r", 4, "Number of goroutines to use")
 	flags.Float64VarP(&convergence, "conv", "c", 0.001, "Convergence threshold")
@@ -47,6 +50,7 @@ func BuildBgCmd() *cobra.Command {
 	flags.StringVar(&bgColor, "bg-color", "transparent", "Background color to place behind the cutout. Use 'transparent' to keep alpha")
 
 	cmd.RegisterFlagCompletionFunc("method", bgMethodCompletion)
+	cmd.RegisterFlagCompletionFunc("device", cobra.FixedCompletions([]string{string(onnx.CPU), string(onnx.CUDA)}, cobra.ShellCompDirectiveNoFileComp))
 
 	addGlobalFlags(cmd)
 
@@ -61,6 +65,8 @@ func RunBgCmd(cmd *cobra.Command, args []string) {
 	utils.HandleError(err, "Error")
 
 	method, err := cmd.Flags().GetString("method")
+	utils.HandleError(err, "Error")
+	device, err := cmd.Flags().GetString("device")
 	utils.HandleError(err, "Error")
 	maxIter, err := cmd.Flags().GetInt("iterations")
 	utils.HandleError(err, "Error")
@@ -83,7 +89,12 @@ func RunBgCmd(cmd *cobra.Command, args []string) {
 
 	logger.Print("Removing background...")
 
-	strategy, cleanup, err := image.GetBgStrategy(method, maxIter, convergence, sampleRate, numRoutines)
+	strategy, cleanup, err := image.GetBgStrategy(method, onnx.Device(device), bgremoval.KMeansOptions{
+		MaxIter:     maxIter,
+		Convergence: convergence,
+		SampleRate:  sampleRate,
+		NumRoutines: numRoutines,
+	})
 	utils.HandleError(err, "Error")
 	if cleanup != nil {
 		defer cleanup()
@@ -91,6 +102,7 @@ func RunBgCmd(cmd *cobra.Command, args []string) {
 
 	processor := image.NewBackgroundProcessor(strategy, clr)
 
+	// TODO: Limit concurrent CUDA inference for batches based on GPU memory usage.
 	processedImages, err := image.ProcessImgs(processor, imageOps, image.ProcessOptions{
 		Theme:      "",
 		OnComplete: nil,
@@ -118,11 +130,24 @@ func ValidateParseBgCmd(cmd *cobra.Command, flags config.GlobalSubCommandFlags, 
 		return fmt.Errorf("invalid background removal method %q", method)
 	}
 
+	device, err := cmd.Flags().GetString("device")
+	if err != nil {
+		return err
+	}
+	if device != string(onnx.CPU) && device != string(onnx.CUDA) {
+		return fmt.Errorf("invalid --device %q, choose cpu or cuda", device)
+	}
+	if method == "kmeans" && device == string(onnx.CUDA) {
+		return fmt.Errorf("kmeans only supports --device cpu")
+	}
+
 	if !imageio.IsStdoutOutput(flags, args) {
 		switch method {
 		case "bria-rmbg":
 			var prompt string
-			if isInputBatch(flags) {
+			if device == string(onnx.CUDA) {
+				prompt = fmt.Sprintf("%s ◈ BRIA RMBG uses substantial GPU memory, especially for batches. Continue?%s", utils.BlueColor, utils.ResetColor)
+			} else if isInputBatch(flags) {
 				prompt = fmt.Sprintf(
 					`%s ◈ Buddy are you sure you want to run --dir or --batch with bria-rmbg? Dont be surprised when your CPU spikes to 100%% and your screen freezes in the next 3 seconds when you select 'y'.I recommend just using it on one image at a time, because i doubt have enough memory for this, except if you have 32GB or 5/16GB %s`,
 					utils.BlueColor,

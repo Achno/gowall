@@ -12,11 +12,11 @@ type BriaRmBgStrategy struct {
 	session *onnx.Session
 }
 
-func NewBriaRmBgStrategy() (*BriaRmBgStrategy, error) {
+func NewBriaRmBgStrategy(device onnx.Device) (*BriaRmBgStrategy, error) {
 	model := &sessions.BriaRmBg{}
-	session, err := onnx.NewSession(model)
+	session, err := onnx.NewSession(model, device)
 	if err != nil {
-		return nil, fmt.Errorf("create onnx session: %w", err)
+		return nil, err
 	}
 
 	return &BriaRmBgStrategy{session: session}, nil

@@ -32,6 +32,10 @@ func (m *BriaRmBg) Download(opts onnx.DownloadOptions) error {
 	return utils.DownloadUrl(http.DefaultClient, briaRmBgModelURL, opts.DestPath)
 }
 
+func (m *BriaRmBg) TensorNames() (inputs, outputs []string) {
+	return []string{"pixel_values"}, []string{"alphas"}
+}
+
 func (m *BriaRmBg) Normalize(img image.Image) ([]ort.Value, error) {
 	return NormalizeImage(img, briaRmBgParams)
 }

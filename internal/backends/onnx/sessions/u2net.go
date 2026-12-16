@@ -32,6 +32,11 @@ func (m *U2Net) Download(opts onnx.DownloadOptions) error {
 	return utils.DownloadUrl(http.DefaultClient, u2netModelURL, opts.DestPath)
 }
 
+func (m *U2Net) TensorNames() (inputs, outputs []string) {
+	// The first output is the fused mask. The other six are auxiliary predictions.
+	return []string{"input.1"}, []string{"1959"}
+}
+
 func (m *U2Net) Normalize(img image.Image) ([]ort.Value, error) {
 	return NormalizeImage(img, u2netParams)
 }

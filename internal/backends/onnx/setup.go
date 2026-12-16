@@ -186,24 +186,6 @@ func modelCachePath(baseDir string, model Model) string {
 	return filepath.Join(baseDir, fileName)
 }
 
-func namesFromIO(infos []ort.InputOutputInfo) []string {
-	names := make([]string, 0, len(infos))
-	for _, info := range infos {
-		names = append(names, info.Name)
-	}
-	return names
-}
-
-func cloneIOInfo(infos []ort.InputOutputInfo) []ort.InputOutputInfo {
-	if len(infos) == 0 {
-		return nil
-	}
-
-	cloned := make([]ort.InputOutputInfo, len(infos))
-	copy(cloned, infos)
-	return cloned
-}
-
 func destroyValues(values []ort.Value) {
 	for _, value := range values {
 		if value == nil {

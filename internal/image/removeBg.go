@@ -49,8 +49,7 @@ func (p *BackgroundProcessor) Process(img image.Image, theme string, format stri
 
 var bgModels = []onnx.Model{
 	&sessions.U2Net{},
-	sessions.BiRefNetLite384,
-	sessions.BiRefNetLite1024,
+	&sessions.BiRefNetLite{},
 	&sessions.BriaRmBg{},
 }
 

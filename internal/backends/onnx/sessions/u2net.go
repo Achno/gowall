@@ -12,9 +12,10 @@ import (
 const u2netModelURL = "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net.onnx"
 
 var u2netParams = NormalizeParams{
-	Mean: ImageNetParams.Mean,
-	Std:  ImageNetParams.Std,
-	Size: 320,
+	Mean:       ImageNetParams.Mean,
+	Std:        ImageNetParams.Std,
+	Size:       320,
+	ScaleByMax: true,
 }
 
 // U2Net implements the Model interface for U2Net segmentation

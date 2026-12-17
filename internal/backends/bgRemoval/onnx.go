@@ -6,24 +6,22 @@ import (
 	"image/color"
 
 	"github.com/Achno/gowall/internal/backends/onnx"
-	"github.com/Achno/gowall/internal/backends/onnx/sessions"
 )
 
-type U2NetStrategy struct {
+type ONNXStrategy struct {
 	session *onnx.Session
 }
 
-func NewU2NetStrategy(device onnx.Device) (*U2NetStrategy, error) {
-	model := &sessions.U2Net{}
+func NewONNXStrategy(model onnx.Model, device onnx.Device) (*ONNXStrategy, error) {
 	session, err := onnx.NewSession(model, device)
 	if err != nil {
 		return nil, err
 	}
 
-	return &U2NetStrategy{session: session}, nil
+	return &ONNXStrategy{session: session}, nil
 }
 
-func (s *U2NetStrategy) Remove(img image.Image) (image.Image, error) {
+func (s *ONNXStrategy) Remove(img image.Image) (image.Image, error) {
 	masks, err := s.session.Predict(img)
 	if err != nil {
 		return nil, fmt.Errorf("predict mask: %w", err)
@@ -36,11 +34,8 @@ func (s *U2NetStrategy) Remove(img image.Image) (image.Image, error) {
 	return applyMask(img, masks[0]), nil
 }
 
-func (s *U2NetStrategy) Close() error {
-	if s.session != nil {
-		return s.session.Close()
-	}
-	return nil
+func (s *ONNXStrategy) Close() error {
+	return s.session.Close()
 }
 
 // TODO: move this to image.go

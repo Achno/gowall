@@ -2,8 +2,10 @@ package onnx
 
 import (
 	"cmp"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -378,6 +380,9 @@ func (c modelCache) ensure(model Model) (string, error) {
 	name := model.Name()
 	path := c.path(name)
 	if _, err := os.Stat(path); err == nil {
+		if err := verifyModel(model, path); err != nil {
+			return "", fmt.Errorf("%w (remove %q to download again)", err, path)
+		}
 		return path, nil
 	} else if !os.IsNotExist(err) {
 		return "", fmt.Errorf("check model path %q: %w", path, err)
@@ -402,9 +407,35 @@ func (c modelCache) ensure(model Model) (string, error) {
 	if _, err := os.Stat(path); err != nil {
 		return "", fmt.Errorf("model %q was not written to %s: %w", name, path, err)
 	}
+	if err := verifyModel(model, path); err != nil {
+		os.Remove(path)
+		return "", err
+	}
 
 	logger.Printf("%s ➜ Process complete. Model %s downloaded%s", utils.BlueColor, name, utils.ResetColor)
 	return path, nil
+}
+
+// Check pinned models on every load, including files already in the cache.
+func verifyModel(model Model, path string) error {
+	pinned, ok := model.(interface{ SHA256() string })
+	if !ok {
+		return nil
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("open model for verification: %w", err)
+	}
+	defer file.Close()
+
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return fmt.Errorf("hash model: %w", err)
+	}
+	if fmt.Sprintf("%x", hash.Sum(nil)) != pinned.SHA256() {
+		return fmt.Errorf("SHA-256 mismatch for model %q", model.Name())
+	}
+	return nil
 }
 
 func destroyValues(values []ort.Value) {

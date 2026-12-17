@@ -42,7 +42,7 @@ func BuildBgCmd() *cobra.Command {
 	)
 
 	flags.StringVarP(&method, "method", "m", "u2net", "Background removal method. Available methods: "+fmt.Sprint(methods))
-	flags.StringP("device", "d", string(onnx.CPU), "Inference device for u2net and bria-rmbg (cpu or cuda)")
+	flags.StringP("device", "d", string(onnx.CPU), "Inference device (cpu or cuda). kmeans and birefnet-lite-1024 require cpu")
 	flags.IntVarP(&maxIter, "iterations", "i", 100, "Maximum iterations for background removal")
 	flags.IntVarP(&numRoutines, "routines", "r", 4, "Number of goroutines to use")
 	flags.Float64VarP(&convergence, "conv", "c", 0.001, "Convergence threshold")
@@ -136,8 +136,8 @@ func ValidateParseBgCmd(cmd *cobra.Command, flags config.GlobalSubCommandFlags, 
 	if device != string(onnx.CPU) && device != string(onnx.CUDA) {
 		return fmt.Errorf("invalid --device %q, choose cpu or cuda", device)
 	}
-	if method == "kmeans" && device == string(onnx.CUDA) {
-		return fmt.Errorf("kmeans only supports --device cpu")
+	if device == string(onnx.CUDA) && (method == "kmeans" || method == "birefnet-lite-1024") {
+		return fmt.Errorf("%s only supports --device cpu", method)
 	}
 
 	if !imageio.IsStdoutOutput(flags, args) {

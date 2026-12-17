@@ -12,9 +12,10 @@ import (
 const u2netModelURL = "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net.onnx"
 
 var u2netParams = NormalizeParams{
-	Mean: ImageNetParams.Mean,
-	Std:  ImageNetParams.Std,
-	Size: 320,
+	Mean:       ImageNetParams.Mean,
+	Std:        ImageNetParams.Std,
+	Size:       320,
+	ScaleByMax: true,
 }
 
 // U2Net implements the Model interface for U2Net segmentation
@@ -30,6 +31,11 @@ func (m *U2Net) DownloadURL() string {
 
 func (m *U2Net) Download(opts onnx.DownloadOptions) error {
 	return utils.DownloadUrl(http.DefaultClient, u2netModelURL, opts.DestPath)
+}
+
+func (m *U2Net) TensorNames() (inputs, outputs []string) {
+	// The first output is the fused mask. The other six are auxiliary predictions.
+	return []string{"input.1"}, []string{"1959"}
 }
 
 func (m *U2Net) Normalize(img image.Image) ([]ort.Value, error) {

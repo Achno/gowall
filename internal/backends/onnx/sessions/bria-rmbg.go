@@ -12,9 +12,10 @@ import (
 const briaRmBgModelURL = "https://github.com/danielgatis/rembg/releases/download/v0.0.0/bria-rmbg-2.0.onnx"
 
 var briaRmBgParams = NormalizeParams{
-	Mean: ImageNetParams.Mean,
-	Std:  ImageNetParams.Std,
-	Size: 1024,
+	Mean:       ImageNetParams.Mean,
+	Std:        ImageNetParams.Std,
+	Size:       1024,
+	ScaleByMax: true,
 }
 
 // BriaRmBg implements the Model interface for BRIA RMBG segmentation.
@@ -30,6 +31,10 @@ func (m *BriaRmBg) DownloadURL() string {
 
 func (m *BriaRmBg) Download(opts onnx.DownloadOptions) error {
 	return utils.DownloadUrl(http.DefaultClient, briaRmBgModelURL, opts.DestPath)
+}
+
+func (m *BriaRmBg) TensorNames() (inputs, outputs []string) {
+	return []string{"pixel_values"}, []string{"alphas"}
 }
 
 func (m *BriaRmBg) Normalize(img image.Image) ([]ort.Value, error) {

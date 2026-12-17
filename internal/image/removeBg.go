@@ -8,6 +8,8 @@ import (
 	"slices"
 
 	bgremoval "github.com/Achno/gowall/internal/backends/bgRemoval"
+	"github.com/Achno/gowall/internal/backends/onnx"
+	"github.com/Achno/gowall/internal/backends/onnx/sessions"
 	types "github.com/Achno/gowall/internal/types"
 )
 
@@ -45,11 +47,16 @@ func (p *BackgroundProcessor) Process(img image.Image, theme string, format stri
 	return newImg, types.ImageMetadata{}, nil
 }
 
+var bgModels = []onnx.Model{
+	&sessions.U2Net{},
+	&sessions.BiRefNetLite{},
+	&sessions.BriaRmBg{},
+}
+
 func GetBgStrategyNames() []string {
-	strategies := []string{
-		"kmeans",
-		"u2net",
-		"bria-rmbg",
+	strategies := []string{"kmeans"}
+	for _, model := range bgModels {
+		strategies = append(strategies, model.Name())
 	}
 
 	slices.Sort(strategies)
@@ -58,37 +65,23 @@ func GetBgStrategyNames() []string {
 }
 
 func IsValidBgStrategy(name string) bool {
-	for _, strategy := range GetBgStrategyNames() {
-		if strategy == name {
-			return true
-		}
-	}
-
-	return false
+	return slices.Contains(GetBgStrategyNames(), name)
 }
 
-func GetBgStrategy(method string, maxIter int, convergence float64, sampleRate float64, numRoutines int) (bgremoval.BgRemovalStrategy, func() error, error) {
-	switch method {
-	case "kmeans":
-		return bgremoval.NewKMeansStrategy(bgremoval.KMeansOptions{
-			MaxIter:     maxIter,
-			Convergence: convergence,
-			SampleRate:  sampleRate,
-			NumRoutines: numRoutines,
-		}), nil, nil
-	case "u2net":
-		strategy, err := bgremoval.NewU2NetStrategy()
-		if err != nil {
-			return nil, nil, fmt.Errorf("initializing U2Net: %w", err)
-		}
-		return strategy, strategy.Close, nil
-	case "bria-rmbg":
-		strategy, err := bgremoval.NewBriaRmBgStrategy()
-		if err != nil {
-			return nil, nil, fmt.Errorf("initializing Bria RMBG: %w", err)
-		}
-		return strategy, strategy.Close, nil
-	default:
-		return nil, nil, fmt.Errorf("invalid background removal method %q", method)
+func GetBgStrategy(method string, device onnx.Device, kmeans bgremoval.KMeansOptions) (bgremoval.BgRemovalStrategy, func() error, error) {
+	if method == "kmeans" {
+		return bgremoval.NewKMeansStrategy(kmeans), nil, nil
 	}
+
+	for _, model := range bgModels {
+		if model.Name() != method {
+			continue
+		}
+		strategy, err := bgremoval.NewONNXStrategy(model, device)
+		if err != nil {
+			return nil, nil, fmt.Errorf("initializing %s: %w", method, err)
+		}
+		return strategy, strategy.Close, nil
+	}
+	return nil, nil, fmt.Errorf("invalid background removal method %q", method)
 }

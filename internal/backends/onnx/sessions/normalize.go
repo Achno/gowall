@@ -10,9 +10,10 @@ import (
 
 // NormalizeParams holds normalization parameters for image preprocessing
 type NormalizeParams struct {
-	Mean [3]float32
-	Std  [3]float32
-	Size int
+	Mean       [3]float32
+	Std        [3]float32
+	Size       int
+	ScaleByMax bool
 }
 
 // ImageNet normalization constants (commonly used across models)
@@ -29,7 +30,10 @@ func NormalizeImage(img image.Image, params NormalizeParams) ([]ort.Value, error
 	bounds := resized.Bounds()
 	w, h := bounds.Dx(), bounds.Dy()
 
-	maxVal := findMaxPixelValue(resized)
+	maxVal := float32(1)
+	if params.ScaleByMax {
+		maxVal = findMaxPixelValue(resized)
+	}
 	tensorData := buildNCHWTensor(resized, w, h, maxVal, params.Mean, params.Std)
 
 	shape := ort.Shape{1, 3, int64(h), int64(w)}
@@ -78,9 +82,9 @@ func buildNCHWTensor(img image.Image, w, h int, maxVal float32, mean, std [3]flo
 			r, g, b, _ := img.At(bounds.Min.X+x, bounds.Min.Y+y).RGBA()
 
 			// Normalize to [0,1], scale by max, then apply mean/std normalization
-			rf := ((float32(r) / 65535.0) / maxVal - mean[0]) / std[0]
-			gf := ((float32(g) / 65535.0) / maxVal - mean[1]) / std[1]
-			bf := ((float32(b) / 65535.0) / maxVal - mean[2]) / std[2]
+			rf := ((float32(r)/65535.0)/maxVal - mean[0]) / std[0]
+			gf := ((float32(g)/65535.0)/maxVal - mean[1]) / std[1]
+			bf := ((float32(b)/65535.0)/maxVal - mean[2]) / std[2]
 
 			// NCHW layout: [channel][height][width]
 			tensorData[0*h*w+y*w+x] = rf // R channel

@@ -254,6 +254,9 @@ func (i runtimeInstaller) confirmDownload(device string) error {
 	if config.GlobalFlags.Yes {
 		return nil
 	}
+	if config.GlobalFlags.Piped {
+		return fmt.Errorf("ONNX Runtime %s for %s is missing, use --yes to allow the download", onnxRuntimeVersion, device)
+	}
 	previous, err := i.pkg.previousRuntime(i.dir)
 	if err != nil {
 		return err
@@ -388,6 +391,9 @@ func (c modelCache) ensure(model Model) (string, error) {
 		return "", fmt.Errorf("check model path %q: %w", path, err)
 	}
 
+	if config.GlobalFlags.Piped && !config.GlobalFlags.Yes {
+		return "", fmt.Errorf("model %q is missing, use --yes to allow the download", name)
+	}
 	prompt := fmt.Sprintf("%s ◈ Model %q is missing. Download it?%s", utils.BlueColor, name, utils.ResetColor)
 	if !utils.Confirm(prompt) {
 		return "", fmt.Errorf("model download declined for %q", name)

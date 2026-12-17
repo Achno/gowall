@@ -28,6 +28,7 @@ type GlobalSubCommandFlags struct {
 	Format            string
 	PreviewFlag       string
 	Yes               bool
+	Piped             bool // stdin or stdout carries image data
 }
 
 type themeWrapper struct {

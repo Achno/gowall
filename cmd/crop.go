@@ -69,7 +69,7 @@ func ValidateParseCropCmd(cmd *cobra.Command, flags config.GlobalSubCommandFlags
 		_, err := ipkg.ParseRects(rect)
 		return err
 	}
-	if args[0] == "-" || imageio.IsStdoutOutput(flags, args) {
+	if imageio.IsStdinInput(flags, args) || imageio.IsStdoutOutput(flags, args) {
 		return fmt.Errorf("crop uses the terminal for the mouse and the image, so it can't read from stdin or write to stdout with -, use --rect for that")
 	}
 	return nil

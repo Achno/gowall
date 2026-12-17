@@ -140,7 +140,8 @@ func ValidateParseBgCmd(cmd *cobra.Command, flags config.GlobalSubCommandFlags, 
 		return fmt.Errorf("kmeans only supports --device cpu")
 	}
 
-	if !imageio.IsStdoutOutput(flags, args) {
+	config.GlobalFlags.Piped = imageio.IsStdinInput(flags, args) || imageio.IsStdoutOutput(flags, args)
+	if !config.GlobalFlags.Piped {
 		switch method {
 		case "bria-rmbg":
 			var prompt string

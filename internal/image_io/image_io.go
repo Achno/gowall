@@ -152,7 +152,7 @@ func DetermineImageOperations(flags config.GlobalSubCommandFlags, args []string,
 
 // SingleIO handles both file and STDIN input cases
 func SingleIO(flags config.GlobalSubCommandFlags, args []string, cmd *cobra.Command) ([]ImageIO, error) {
-	input := determineInput(args)
+	input := determineInput(flags, args)
 	output, ext, err := determineOutput(flags, args, input, cmd)
 	if err != nil {
 		return nil, fmt.Errorf("could not determine output: %w", err)
@@ -380,9 +380,8 @@ func batchIO(flags config.GlobalSubCommandFlags, cmd *cobra.Command) []ImageIO {
 }
 
 // determineInput resolves the input source (file or stdin)
-func determineInput(args []string) ImageReader {
-	// If the first arg is "-", use stdin
-	if len(args) > 0 && args[0] == "-" {
+func determineInput(flags config.GlobalSubCommandFlags, args []string) ImageReader {
+	if IsStdinInput(flags, args) {
 		return Stdin{}
 	}
 
@@ -462,7 +461,7 @@ func generateFileName(flags config.GlobalSubCommandFlags, args []string, input I
 	}
 
 	// For stdin input, generate timestamp-based filename
-	if len(args) > 0 && args[0] == "-" {
+	if _, ok := input.(Stdin); ok {
 		ts := time.Now().Format("20060102-150405")
 		filename := fmt.Sprintf("img-%s", ts)
 		ext, err := determineFileExt(flags, input, nil, cmd)
@@ -482,6 +481,12 @@ func generateFileName(flags config.GlobalSubCommandFlags, args []string, input I
 		return "", err
 	}
 	return filepath.Join(replaceExt(baseName, ext)), nil
+}
+
+// IsStdinInput reports whether the image comes from stdin. Directory and batch inputs take priority.
+func IsStdinInput(flags config.GlobalSubCommandFlags, args []string) bool {
+	return flags.InputDir == "" && len(flags.InputFiles) == 0 &&
+		len(args) > 0 && (args[0] == "-" || args[0] == "/dev/stdin")
 }
 
 // IsStdoutOutput checks if the output destination indicates stdout

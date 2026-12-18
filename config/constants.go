@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	Version                  = "v0.2.4"
+	Version                  = "v0.2.5"
 	OutputFolder             = "Pictures/gowall"
 	configFile               = "config.yml"
 	OCRSchemaFile            = "schema.yml"

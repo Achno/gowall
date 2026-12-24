@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/gif"
 	"math"
 	"os"
 	"path/filepath"
@@ -82,6 +83,45 @@ func (themeConv *ThemeConverter) Process(img image.Image, theme string, format s
 	return newImg, types.ImageMetadata{}, nil
 }
 
+// processGIF recolors the color tables, leaving the pixel indices and animation intact.
+func (themeConv *ThemeConverter) processGIF(g *gif.GIF, theme string) error {
+	// DecodeAll can share the global palette across frames. Edit each backing
+	// slice only once, including the global table used for the background.
+	palettes := make(map[*color.Color]color.Palette)
+	if global, ok := g.Config.ColorModel.(color.Palette); ok && len(global) > 0 {
+		palettes[&global[0]] = global
+	}
+	for _, frame := range g.Image {
+		palettes[&frame.Palette[0]] = frame.Palette
+	}
+
+	// Local palettes often repeat the same colors with a different transparent
+	// index. Map each distinct RGBA value once using the still-image converter.
+	indices := make(map[color.RGBA]int)
+	for _, palette := range palettes {
+		for _, c := range palette {
+			rgba := cpkg.RGBA8(c)
+			if _, seen := indices[rgba]; !seen {
+				indices[rgba] = len(indices)
+			}
+		}
+	}
+	colors := image.NewRGBA(image.Rect(0, 0, len(indices), 1))
+	for c, i := range indices {
+		colors.SetRGBA(i, 0, c)
+	}
+	converted, _, err := themeConv.Process(colors, theme, "")
+	if err != nil {
+		return err
+	}
+	for _, palette := range palettes {
+		for i, c := range palette {
+			palette[i] = converted.At(indices[cpkg.RGBA8(c)], 0)
+		}
+	}
+	return nil
+}
+
 // buildOnce runs build on the first call and returns its result on every call, so the CLUT of ModeShading or
 // ModeMono is built once in memory and shared by every image of the conversion
 func (themeConv *ThemeConverter) buildOnce(build func() (*image.RGBA, error)) (*image.RGBA, error) {
@@ -110,7 +150,7 @@ func GetOrCreateCLUT(theme string, selectedTheme Theme, level int) (*image.RGBA,
 			clutMutex.Unlock()
 			return nil, fmt.Errorf("could not generate Identity CLUT")
 		}
-		mapper := &haldclut.RBFMapper{}
+		mapper := haldclut.NewRBFMapper()
 		palette, err := cpkg.ToRGBA(selectedTheme.Colors)
 		if err != nil {
 			clutMutex.Unlock()

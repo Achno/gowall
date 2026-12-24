@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/gif"
+	"io"
 	"os"
 	"os/exec"
 	"runtime"
@@ -24,6 +26,11 @@ import (
 // ImageProcessor accepts a single input and processes it into a single output (e.g., png, jpg)
 type ImageProcessor interface {
 	Process(image.Image, string, string) (image.Image, types.ImageMetadata, error)
+}
+
+// indexedGIFProcessor can edit a GIF in place before its frames are composited.
+type indexedGIFProcessor interface {
+	processGIF(*gif.GIF, string) error
 }
 
 // MultiImageProcessor accepts multiple inputs and processes them into a single output (e.g.,gif)
@@ -126,6 +133,30 @@ type ProcessOptions struct {
 	OnComplete CompletionFunc // nil = default behavior
 }
 
+func process(processor ImageProcessor, op imageio.ImageIO, theme string) (image.Image, types.ImageMetadata, error) {
+	if p, ok := processor.(indexedGIFProcessor); ok && strings.EqualFold(op.Format, "gif") {
+		g, err := imageio.LoadGIF(op.ImageInput)
+		if err != nil {
+			return nil, types.ImageMetadata{}, err
+		}
+		if err := p.processGIF(g, theme); err != nil {
+			return nil, types.ImageMetadata{}, err
+		}
+		metadata := types.ImageMetadata{
+			EncoderFunction: func(w io.Writer, _ image.Image) error {
+				return gif.EncodeAll(w, g)
+			},
+		}
+		return nil, metadata, nil
+	}
+
+	img, err := imageio.LoadImage(op.ImageInput)
+	if err != nil {
+		return nil, types.ImageMetadata{}, err
+	}
+	return processor.Process(img, theme, op.Format)
+}
+
 // Processes the image depending on a processor that impliments the "ImageProcessor" interface.
 // Images are processed concurrently, at most one per CPU so a big batch doesn't decode every image into memory at once.
 func ProcessImgs(processor ImageProcessor, imageOps []imageio.ImageIO, opts ProcessOptions) ([]string, error) {
@@ -155,13 +186,7 @@ func ProcessImgs(processor ImageProcessor, imageOps []imageio.ImageIO, opts Proc
 			sem <- struct{}{}
 			defer func() { <-sem }()
 
-			img, err := imageio.LoadImage(currentImgOp.ImageInput)
-			if err != nil {
-				errChan <- fmt.Errorf("while loading image: %w", err)
-				return
-			}
-			// Process the image
-			newImg, metadata, err := imgProcessor.Process(img, theme, currentImgOp.Format)
+			newImg, metadata, err := process(imgProcessor, currentImgOp, theme)
 			if err != nil {
 				errChan <- fmt.Errorf("while processing image: %w", err)
 				return

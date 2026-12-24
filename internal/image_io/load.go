@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"image"
+	"image/gif"
 	"image/jpeg"
 	"io"
 	"os"
@@ -32,6 +33,21 @@ var encoders = map[string]func(file *os.File, img image.Image) error{
 	"avif": func(file *os.File, img image.Image) error {
 		return avif.Encode(file, img)
 	},
+}
+
+// LoadGIF keeps the original indexed frames and color tables for GIF-to-GIF processing.
+func LoadGIF(src ImageReader) (*gif.GIF, error) {
+	reader, err := src.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer reader.Close()
+
+	g, err := gif.DecodeAll(reader)
+	if err != nil {
+		return nil, fmt.Errorf("%s: GIF output requires a valid GIF input: %w", src.String(), err)
+	}
+	return g, nil
 }
 
 func LoadImage(imgSrc ImageReader) (image.Image, error) {

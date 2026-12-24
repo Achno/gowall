@@ -184,9 +184,13 @@ func zeroInputIO(flags config.GlobalSubCommandFlags, args []string, cmd *cobra.C
 
 // directoryIO handles the case when a directory of images is provided
 func directoryIO(flags config.GlobalSubCommandFlags, cmd *cobra.Command) ([]ImageIO, error) {
-
+	// Only the theme and mono modes of convert can write the original animation.
+	includeGIF := cmd.Name() == "convert" && (cmd.Flags().Changed("theme") || cmd.Flags().Changed("color"))
 	filter := func(path string, entry fs.DirEntry) bool {
 		ext := strings.ToLower(filepath.Ext(entry.Name()))
+		if ext == ".gif" {
+			return includeGIF
+		}
 		if cmd.Name() == "ocr" {
 			return config.SupportedTextExtensions[ext] || config.SupportedImageExtensions[ext]
 		}

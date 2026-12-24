@@ -20,8 +20,13 @@ import (
 func BuildConvertCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "convert [INPUT]",
-		Short: "Convert an img's color scheme",
-		Long:  `Convert an img's color scheme or its format ie from webp to png etc`,
+		Short: "Recolor an image or animated GIF, or change an image's format",
+		Long: `Recolor an image or change its format. Theme and mono conversions keep GIFs
+animated. Choosing a still output format saves the first frame.
+When reading from stdin, use --format gif to keep the animation.`,
+		Example: `  gowall convert animation.gif -t catppuccin
+  gowall convert animation.gif -t nord --mode palette
+  gowall convert animation.gif --mode mono --color "#cba6f7"`,
 		PreRunE: func(cmd *cobra.Command, args []string) error {
 			return ValidateParseConvertCmd(cmd, shared, args)
 		},
@@ -37,7 +42,7 @@ func BuildConvertCmd() *cobra.Command {
 	)
 
 	flags.StringVarP(&theme, "theme", "t", "", "Usage : --theme [ThemeName] or [PATH to Json file containing theme]")
-	flags.StringVarP(&shared.Format, "format", "f", "", "Usage : --format [image format] png,webp,jpg,jpeg")
+	flags.StringVarP(&shared.Format, "format", "f", "", "Output format (png, webp, jpg, jpeg, avif, or gif when recoloring a GIF)")
 	flags.StringSliceVarP(&colorPair, "replace", "r", nil, "Usage: --replace #FromColor,#ToColor")
 	flags.StringVarP(&mode, "mode", "m", image.ModeShading, "Usage: --mode "+strings.Join(image.ListThemeConverterModes(), "|")+", shading keeps every pixel's lightness and takes the --theme colors, palette moves every color toward the --theme colors, lightness included, mono keeps the lightness and uses one --color")
 	flags.StringVarP(&monoColor, "color", "c", "", "Usage: --mode mono --color #cba6f7, the color mono mode uses")

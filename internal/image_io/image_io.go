@@ -184,12 +184,14 @@ func zeroInputIO(flags config.GlobalSubCommandFlags, args []string, cmd *cobra.C
 
 // directoryIO handles the case when a directory of images is provided
 func directoryIO(flags config.GlobalSubCommandFlags, cmd *cobra.Command) ([]ImageIO, error) {
-	// Only the theme and mono modes of convert can write the original animation.
-	includeGIF := cmd.Name() == "convert" && (cmd.Flags().Changed("theme") || cmd.Flags().Changed("color"))
+	recolor := cmd.Name() == "convert" && (cmd.Flags().Changed("theme") || cmd.Flags().Changed("color"))
 	filter := func(path string, entry fs.DirEntry) bool {
 		ext := strings.ToLower(filepath.Ext(entry.Name()))
+		if ext == ".mp4" {
+			return recolor && !cmd.Flags().Changed("format")
+		}
 		if ext == ".gif" {
-			return includeGIF
+			return recolor
 		}
 		if cmd.Name() == "ocr" {
 			return config.SupportedTextExtensions[ext] || config.SupportedImageExtensions[ext]
@@ -487,6 +489,11 @@ func generateFileName(flags config.GlobalSubCommandFlags, args []string, input I
 	return filepath.Join(replaceExt(baseName, ext)), nil
 }
 
+// IsVideoInput reports whether the input path has a supported video extension.
+func IsVideoInput(input ImageReader) bool {
+	return strings.EqualFold(filepath.Ext(input.String()), ".mp4")
+}
+
 // IsStdinInput reports whether the image comes from stdin. Directory and batch inputs take priority.
 func IsStdinInput(flags config.GlobalSubCommandFlags, args []string) bool {
 	return flags.InputDir == "" && len(flags.InputFiles) == 0 &&
@@ -509,7 +516,7 @@ func determineFileExt(flags config.GlobalSubCommandFlags, input ImageReader, out
 	}
 
 	// Ext from --output flag
-	if ext := filepath.Ext(flags.OutputDestination); ext != "" {
+	if ext := filepath.Ext(flags.OutputDestination); ext != "" && flags.InputDir == "" && len(flags.InputFiles) == 0 {
 		return strings.ReplaceAll(ext, ".", ""), nil
 	}
 

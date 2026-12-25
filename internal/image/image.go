@@ -1,6 +1,7 @@
 package image
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -129,43 +130,56 @@ type CompletionFunc func(outputPath string, remaining int)
 
 // ProcessOptions contains options for ProcessImgs
 type ProcessOptions struct {
+	Context    context.Context
 	Theme      string
 	OnComplete CompletionFunc // nil = default behavior
 }
 
-func process(processor ImageProcessor, op imageio.ImageIO, theme string) (image.Image, types.ImageMetadata, error) {
+func process(ctx context.Context, processor ImageProcessor, op imageio.ImageIO, theme string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if imageio.IsVideoInput(op.ImageInput) {
+		return processVideo(ctx, processor, op, theme)
+	}
+
+	var result image.Image
+	var metadata types.ImageMetadata
 	if p, ok := processor.(indexedGIFProcessor); ok && strings.EqualFold(op.Format, "gif") {
 		g, err := imageio.LoadGIF(op.ImageInput)
 		if err != nil {
-			return nil, types.ImageMetadata{}, err
+			return err
 		}
 		if err := p.processGIF(g, theme); err != nil {
-			return nil, types.ImageMetadata{}, err
+			return err
 		}
-		metadata := types.ImageMetadata{
-			EncoderFunction: func(w io.Writer, _ image.Image) error {
-				return gif.EncodeAll(w, g)
-			},
+		metadata.EncoderFunction = func(w io.Writer, _ image.Image) error {
+			return gif.EncodeAll(w, g)
 		}
-		return nil, metadata, nil
+	} else {
+		img, err := imageio.LoadImage(op.ImageInput)
+		if err != nil {
+			return err
+		}
+		result, metadata, err = processor.Process(img, theme, op.Format)
+		if err != nil {
+			return err
+		}
 	}
-
-	img, err := imageio.LoadImage(op.ImageInput)
-	if err != nil {
-		return nil, types.ImageMetadata{}, err
-	}
-	return processor.Process(img, theme, op.Format)
+	return imageio.SaveImage(result, op.ImageOutput, op.Format, metadata)
 }
 
-// Processes the image depending on a processor that impliments the "ImageProcessor" interface.
-// Images are processed concurrently, at most one per CPU so a big batch doesn't decode every image into memory at once.
+// ProcessImgs runs at most one image per CPU and one video at a time.
 func ProcessImgs(processor ImageProcessor, imageOps []imageio.ImageIO, opts ProcessOptions) ([]string, error) {
+	if len(imageOps) == 0 {
+		return nil, errors.New("no files to process")
+	}
+
 	var wg sync.WaitGroup
 	remaining := int32(len(imageOps))
 	errChan := make(chan error, len(imageOps))
 	var processedImagesFilePaths []string
 	var pathsMutex sync.Mutex
-	sem := make(chan struct{}, runtime.GOMAXPROCS(0))
 
 	// optionally specify a temporary theme via json file in runtime.
 	// Loaded once before the goroutines start, as loading it adds it to the global themes map
@@ -178,40 +192,47 @@ func ProcessImgs(processor ImageProcessor, imageOps []imageio.ImageIO, opts Proc
 		}
 	}
 
-	// Load the image
-	for index, imageOp := range imageOps {
+	ctx := opts.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	imageSlots := make(chan struct{}, runtime.GOMAXPROCS(0))
+	var videoMu sync.Mutex
+	for _, op := range imageOps {
 		wg.Add(1)
-		go func(i int, imgProcessor ImageProcessor, currentImgOp imageio.ImageIO) {
+		go func() {
 			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-
-			newImg, metadata, err := process(imgProcessor, currentImgOp, theme)
-			if err != nil {
-				errChan <- fmt.Errorf("while processing image: %w", err)
-				return
+			var err error
+			if imageio.IsVideoInput(op.ImageInput) {
+				videoMu.Lock()
+				err = process(ctx, processor, op, theme)
+				videoMu.Unlock()
+			} else {
+				imageSlots <- struct{}{}
+				err = process(ctx, processor, op, theme)
+				<-imageSlots
 			}
-
-			// Save the image
-			err = imageio.SaveImage(newImg, currentImgOp.ImageOutput, currentImgOp.Format, metadata)
 			if err != nil {
-				errChan <- fmt.Errorf("while saving image: %w in %s", err, currentImgOp.ImageOutput)
+				errChan <- fmt.Errorf("while processing %s: %w", op.ImageInput, err)
 				return
 			}
 			remainingCount := atomic.AddInt32(&remaining, -1)
 			if opts.OnComplete != nil {
-				opts.OnComplete(currentImgOp.ImageOutput.String(), int(remainingCount))
+				opts.OnComplete(op.ImageOutput.String(), int(remainingCount))
 			} else {
 				// Default completion message
-				logger.Printf("::: Image completed & saved in %s, %d Images left :::\n", currentImgOp.ImageOutput.String(), remainingCount)
+				logger.Printf("::: Saved in %s, %d files left :::", op.ImageOutput, remainingCount)
 			}
 			pathsMutex.Lock()
-			processedImagesFilePaths = append(processedImagesFilePaths, currentImgOp.ImageOutput.String())
+			processedImagesFilePaths = append(processedImagesFilePaths, op.ImageOutput.String())
 			pathsMutex.Unlock()
-		}(index, processor, imageOp)
+		}()
 	}
 	wg.Wait()
 	close(errChan)
+	if err := ctx.Err(); err != nil {
+		return processedImagesFilePaths, err
+	}
 
 	if len(errChan) > 0 {
 		// return <-errChan

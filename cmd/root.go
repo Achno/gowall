@@ -29,7 +29,7 @@ func isInputBatch(flags config.GlobalSubCommandFlags) bool {
 }
 
 func openImageInViewer(cmd *cobra.Command, flags config.GlobalSubCommandFlags, args []string, path string) {
-	if imageio.IsStdoutOutput(flags, args) {
+	if imageio.IsStdoutOutput(flags, args) || strings.EqualFold(filepath.Ext(path), ".mp4") {
 		return
 	}
 

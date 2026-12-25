@@ -37,8 +37,10 @@ func Recolor(ctx context.Context, input, output string, clut *image.RGBA) error 
 }
 
 func recolorCommand(input, output string, info videoInfo) *cli.Command {
-	// Each worker and lookahead frame keeps buffers at video resolution.
-	threads := strconv.Itoa(min(6, runtime.GOMAXPROCS(0)))
+	cpus := runtime.GOMAXPROCS(0)
+	// Budget 75% of logical CPUs for filtering since decoding and encoding also run concurrently.
+	filterThreads := strconv.Itoa(min(12, max(1, cpus*3/4)))
+	encoderThreads := strconv.Itoa(min(6, cpus))
 	pixFmt := "yuv420p"
 	if info.Width%2 != 0 || info.Height%2 != 0 {
 		pixFmt = "yuv444p" // libx264 needs even dimensions for 4:2:0
@@ -47,13 +49,13 @@ func recolorCommand(input, output string, info videoInfo) *cli.Command {
 	cmd := cli.New("ffmpeg").
 		Args("-hide_banner", "-loglevel", "error", "-xerror", "-nostdin", "-y").
 		Args("-nostats", "-stats_period", "2", "-progress", "pipe:1").
-		Args("-filter_complex_threads", threads).
+		Args("-filter_complex_threads", filterThreads).
 		Args("-threads:v", "2", "-noautorotate", "-f", "mov", "-i", input).
 		Args("-f", "image2pipe", "-c:v", "png", "-i", "pipe:0").
 		Args("-filter_complex", "[0:V:0][1:v:0]haldclut=clut=first:interp=trilinear[v]").
 		Args("-map", "[v]", "-map", "0:a?", "-c:a", "copy").
-		Args("-c:v", "libx264", "-crf", "18", "-preset", "medium").
-		Args("-threads:v", threads, "-rc-lookahead", "15").
+		Args("-c:v", "libx264", "-crf", "18", "-preset", "veryfast").
+		Args("-threads:v", encoderThreads, "-rc-lookahead", "15").
 		Args("-fps_mode:v", "passthrough", "-enc_time_base:v", "demux").
 		Args("-abort_on", "empty_output_stream", "-pix_fmt", pixFmt)
 

@@ -48,6 +48,17 @@ func IsWeztermTerminalRunning() bool {
 	return false
 }
 
+// Checks if the running terminal is Rex
+func IsRexTerminalRunning() bool {
+
+	terminal := os.Getenv("TERM")
+
+	if terminal == "xterm-256color" && os.Getenv("TERM_PROGRAM") == "rex" {
+		return true
+	}
+	return false
+}
+
 // Checks if the user has the kitten binary installed, so the kitten icat image utility can be used
 func HasIcat() bool {
 	path, err := exec.LookPath("kitten")

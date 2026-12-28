@@ -38,6 +38,9 @@ var cpuPackages = map[string]runtimePackage{
 		archive:        "onnxruntime-linux-x64-" + onnxRuntimeVersion + ".tgz",
 		libraryPattern: "libonnxruntime.so.%s",
 	},
+	"freebsd": {
+		libraryPattern: "libonnxruntime.so",
+	},
 	"darwin": {
 		archive:        "onnxruntime-osx-arm64-" + onnxRuntimeVersion + ".tgz",
 		libraryPattern: "libonnxruntime.%s.dylib",
@@ -128,7 +131,12 @@ func CheckOnnxRuntimeInstalled() (string, error) {
 	if name == "" {
 		return "", fmt.Errorf("unsupported OS: %s", runtime.GOOS)
 	}
-	path := filepath.Join(config.GowallConfig.OnnxRuntimeFolderPath, name)
+	var path string
+	if runtime.GOOS == "freebsd" {
+		path = filepath.Join("/usr/local", "lib", "libonnxruntime.so")
+	} else {
+		path = filepath.Join(config.GowallConfig.OnnxRuntimeFolderPath, name)
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		return "", fmt.Errorf("check ONNX runtime: %w", err)

@@ -11,6 +11,7 @@ import (
 
 	"github.com/Achno/gowall/config"
 	"github.com/Achno/gowall/internal/api"
+	"github.com/Achno/gowall/internal/backends/video"
 	"github.com/Achno/gowall/internal/image"
 	imageio "github.com/Achno/gowall/internal/image_io"
 	"github.com/Achno/gowall/internal/logger"
@@ -29,30 +30,38 @@ func isInputBatch(flags config.GlobalSubCommandFlags) bool {
 }
 
 func openImageInViewer(cmd *cobra.Command, flags config.GlobalSubCommandFlags, args []string, path string) {
-	if imageio.IsStdoutOutput(flags, args) || strings.EqualFold(filepath.Ext(path), ".mp4") {
+	if imageio.IsStdoutOutput(flags, args) {
 		return
 	}
 
-	if isInputBatch(shared) && !imageio.IsMultiInputSingleOutputCommand(cmd.Name()) {
+	if isInputBatch(flags) && !imageio.IsMultiInputSingleOutputCommand(cmd.Name()) {
 		return
 	}
 
+	ext := strings.ToLower(filepath.Ext(path))
 	//TODO: honestly pretty hacky way to put it here, might want to refactor to before,after hooks or some shi
-	saveLastRun(cmd, args, path)
+	if ext != ".mp4" {
+		saveLastRun(cmd, args, path)
+	}
 
 	if cmd.Flags().Changed("preview") {
 		config.GowallConfig.EnableImagePreviewing = flags.PreviewFlag == "true"
 	}
 
 	var err error
-	if strings.EqualFold(filepath.Ext(path), ".gif") {
+	switch ext {
+	case ".mp4":
+		if config.GowallConfig.EnableImagePreviewing {
+			err = video.Preview(cmd.Context(), path)
+		}
+	case ".gif":
 		err = image.OpenGifInViewer(path)
-	} else {
+	default:
 		err = image.OpenImageInViewer(path)
 	}
 
 	if err != nil {
-		logger.Error("Error opening image: ", err)
+		logger.Error("Error opening preview: ", err)
 	}
 }
 
@@ -126,7 +135,7 @@ func (f *GlobalFlagBuilder) WithOutput() *GlobalFlagBuilder {
 
 // WithPreview adds the --preview flag to enable or disable image previewing.
 func (f *GlobalFlagBuilder) WithPreview() *GlobalFlagBuilder {
-	f.cmd.PersistentFlags().StringVar(&shared.PreviewFlag, "preview", "", "Usage: --preview true/false enables or disables image previewing (overrides config)")
+	f.cmd.PersistentFlags().StringVar(&shared.PreviewFlag, "preview", "", "Usage: --preview true/false enables or disables previews (overrides config)")
 	return f
 }
 

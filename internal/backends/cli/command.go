@@ -7,8 +7,11 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
+	"syscall"
+	"time"
 )
 
 type Command struct {
@@ -41,6 +44,16 @@ func (c *Command) OnStdout(fn func(string)) *Command {
 
 func (c *Command) Run(ctx context.Context) error {
 	return c.run(ctx, nil)
+}
+
+// RunInteractive gives the child the terminal and time to clean up on cancellation.
+func (c *Command) RunInteractive(ctx context.Context) error {
+	cmd := exec.CommandContext(ctx, c.name, c.args...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	// Ctrl+C already sends SIGINT to the entire foreground process group.
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = 2 * time.Second
+	return cmd.Run()
 }
 
 func (c *Command) Output(ctx context.Context) ([]byte, error) {

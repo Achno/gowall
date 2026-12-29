@@ -50,8 +50,7 @@ type kittyScreen struct {
 
 // openKittyScreen switches to the alt screen in raw mode. close deletes imageIDs and restores the terminal.
 func openKittyScreen(imageIDs ...int) (*kittyScreen, error) {
-	supportsKitty := IsKittyTerminalRunning() || IsWeztermTerminalRunning() || IsKonsoleTerminalRunning() || IsGhosttyTerminalRunning()
-	if !supportsKitty {
+	if !SupportsKittyGraphics() {
 		return nil, fmt.Errorf("this needs a terminal with the kitty image protocol: kitty, wezterm, konsole or ghostty")
 	}
 	fd := int(os.Stdin.Fd())

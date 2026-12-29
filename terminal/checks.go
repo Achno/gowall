@@ -6,6 +6,11 @@ import (
 	"strings"
 )
 
+// SupportsKittyGraphics reports whether the terminal supports the Kitty graphics protocol.
+func SupportsKittyGraphics() bool {
+	return IsKittyTerminalRunning() || IsWeztermTerminalRunning() || IsKonsoleTerminalRunning() || IsGhosttyTerminalRunning()
+}
+
 // Checks if the terminal using gowall is the kitty terminal emulator
 func IsKittyTerminalRunning() bool {
 

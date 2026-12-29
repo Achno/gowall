@@ -7,18 +7,14 @@ import (
 	"image"
 	"image/gif"
 	"io"
-	"os"
-	"os/exec"
 	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
 
-	"github.com/Achno/gowall/config"
 	imageio "github.com/Achno/gowall/internal/image_io"
 	"github.com/Achno/gowall/internal/logger"
 	types "github.com/Achno/gowall/internal/types"
-	"github.com/Achno/gowall/terminal"
 	"github.com/Achno/gowall/utils"
 	_ "github.com/gen2brain/avif"
 	_ "golang.org/x/image/webp"
@@ -49,80 +45,6 @@ type NoOpImageProcessor struct{}
 func (p *NoOpImageProcessor) Process(img image.Image, options string, format string) (image.Image, types.ImageMetadata, error) {
 	// Simply return the image without any modifications
 	return img, types.ImageMetadata{}, nil
-}
-
-// OpenGifInViewer previews GIFs only in Kitty via `kitty icat`, other terminals can't play them so they are skipped.
-func OpenGifInViewer(filePath string) error {
-	if !config.GowallConfig.EnableImagePreviewing || !terminal.IsKittyTerminalRunning() {
-		return nil
-	}
-
-	cmd := exec.Command("kitty", "icat", "--image-id", config.GifPreviewImageID, filePath)
-	cmd.Stdout = os.Stdout
-
-	return cmd.Run()
-}
-
-// Opens the image on the default viewing application of every operating system.
-// or in the terminal for kitty,wezterm,ghostty and konsole
-func OpenImageInViewer(filePath string) error {
-	if !config.GowallConfig.EnableImagePreviewing {
-		return nil
-	}
-	var cmd *exec.Cmd
-
-	if config.GowallConfig.ImagePreviewBackend == "chafa" {
-		if ok := terminal.HasChafa(); !ok {
-			return fmt.Errorf("you specified `chafa` in ImagePreviewBackend but gowall could not find chafa in your $PATH,ensure chafa is installed")
-		}
-
-		cmd = exec.Command("chafa", filePath)
-		cmd.Stdout = os.Stdout
-
-		return cmd.Run()
-	}
-
-	if terminal.IsKittyTerminalRunning() {
-		cmd = exec.Command("kitty", "icat", filePath)
-		cmd.Stdout = os.Stdout
-
-		return cmd.Run()
-	}
-
-	supportsInlineKittyGraphics := terminal.IsKonsoleTerminalRunning() || terminal.IsGhosttyTerminalRunning() || terminal.IsRexTerminalRunning()
-
-	if supportsInlineKittyGraphics && terminal.HasIcat() && !config.GowallConfig.InlineImagePreview {
-		cmd = exec.Command("kitty", "icat", filePath)
-		cmd.Stdout = os.Stdout
-
-		return cmd.Run()
-	}
-
-	if supportsInlineKittyGraphics && config.GowallConfig.InlineImagePreview {
-		return terminal.RenderKittyImg(filePath)
-	}
-
-	if terminal.IsWeztermTerminalRunning() {
-		cmd = exec.Command("wezterm", "imgcat", filePath)
-		cmd.Stdout = os.Stdout
-
-		return cmd.Run()
-	}
-
-	switch runtime.GOOS {
-
-	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", filePath)
-	case "darwin":
-		cmd = exec.Command("open", filePath)
-	case "linux", "freebsd", "openbsd":
-		cmd = exec.Command("xdg-open", filePath)
-
-	default:
-		return fmt.Errorf("unsupported platform")
-	}
-
-	return cmd.Start()
 }
 
 // CompletionFunc is called after each image is processed and saved

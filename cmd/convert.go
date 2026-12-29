@@ -33,7 +33,7 @@ Recolor SDR MP4 files with a theme or --mode mono. Requires FFmpeg with
 haldclut and libx264. Video is re-encoded as H.264 and audio tracks are copied.
 MP4s keep their format. Omit --format and use an .mp4 filename for --output
 when converting a single video. Batches write to an output directory.
-Single MP4 previews use mpv in terminals with Kitty graphics support.
+By default, single MP4 previews use mpv in terminals with Kitty graphics support.
 Press q to quit playback or use --preview false to skip it.`,
 		Example: `  gowall convert animation.gif -t catppuccin
   gowall convert animation.gif -t nord --mode palette

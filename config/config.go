@@ -17,6 +17,14 @@ var SupportedImageExtensions = map[string]bool{
 	".avif": true,
 }
 
+var SupportedAnimatedImageExtensions = map[string]bool{
+	".gif": true,
+}
+
+var SupportedVideoExtensions = map[string]bool{
+	".mp4": true,
+}
+
 var SupportedTextExtensions = map[string]bool{
 	".pdf": true,
 }
@@ -36,7 +44,15 @@ type themeWrapper struct {
 	Colors []string `yaml:"colors"`
 }
 
+// PreviewOptions selects auto, terminal, system or off for each output type.
+type PreviewOptions struct {
+	Images string `yaml:"Images"`
+	GIFs   string `yaml:"GIFs"`
+	Videos string `yaml:"Videos"`
+}
+
 type Options struct {
+	Preview                PreviewOptions `yaml:"Preview"`
 	EnableImagePreviewing  bool           `yaml:"EnableImagePreviewing"`
 	InlineImagePreview     bool           `yaml:"InlineImagePreview"`
 	ImagePreviewBackend    string         `yaml:"ImagePreviewBackend"`

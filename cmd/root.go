@@ -11,7 +11,6 @@ import (
 
 	"github.com/Achno/gowall/config"
 	"github.com/Achno/gowall/internal/api"
-	"github.com/Achno/gowall/internal/backends/video"
 	"github.com/Achno/gowall/internal/image"
 	imageio "github.com/Achno/gowall/internal/image_io"
 	"github.com/Achno/gowall/internal/logger"
@@ -40,27 +39,11 @@ func openImageInViewer(cmd *cobra.Command, flags config.GlobalSubCommandFlags, a
 
 	ext := strings.ToLower(filepath.Ext(path))
 	//TODO: honestly pretty hacky way to put it here, might want to refactor to before,after hooks or some shi
-	if ext != ".mp4" {
+	if !config.SupportedVideoExtensions[ext] {
 		saveLastRun(cmd, args, path)
 	}
 
-	if cmd.Flags().Changed("preview") {
-		config.GowallConfig.EnableImagePreviewing = flags.PreviewFlag == "true"
-	}
-
-	var err error
-	switch ext {
-	case ".mp4":
-		if config.GowallConfig.EnableImagePreviewing {
-			err = video.Preview(cmd.Context(), path)
-		}
-	case ".gif":
-		err = image.OpenGifInViewer(path)
-	default:
-		err = image.OpenImageInViewer(path)
-	}
-
-	if err != nil {
+	if err := image.Preview(cmd.Context(), path, flags.PreviewFlag); err != nil {
 		logger.Error("Error opening preview: ", err)
 	}
 }
@@ -133,9 +116,9 @@ func (f *GlobalFlagBuilder) WithOutput() *GlobalFlagBuilder {
 	return f
 }
 
-// WithPreview adds the --preview flag to enable or disable image previewing.
+// WithPreview adds the --preview flag to override the configured preview mode.
 func (f *GlobalFlagBuilder) WithPreview() *GlobalFlagBuilder {
-	f.cmd.PersistentFlags().StringVar(&shared.PreviewFlag, "preview", "", "Usage: --preview true/false enables or disables previews (overrides config)")
+	f.cmd.PersistentFlags().StringVar(&shared.PreviewFlag, "preview", "", "Use automatic previews (true) or skip them (false). Overrides Preview.Images, Preview.GIFs or Preview.Videos in config.yml")
 	return f
 }
 
@@ -195,7 +178,7 @@ var rootCmd = &cobra.Command{
 			path, err := imageio.SaveUrlAsImg(url)
 			utils.HandleError(err)
 			utils.Spinner.Stop()
-			err = image.OpenImageInViewer(path)
+			err = image.Preview(cmd.Context(), path, "")
 			utils.HandleError(err)
 
 			ok := utils.Confirm("Do you want to download this image?")

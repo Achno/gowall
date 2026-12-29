@@ -13,15 +13,15 @@ type RBFMapperOptions struct {
 	Sigma float64 // std makes the gaussian wider
 }
 
-func NewRBFMapper() RBFMapperOptions {
-	return RBFMapperOptions{
-		Sigma: 50.0,
+func NewRBFMapper() *RBFMapper {
+	return &RBFMapper{
+		options: RBFMapperOptions{
+			Sigma: 50.0,
+		},
 	}
 }
 
 func (m *RBFMapper) Map(original color.RGBA, palette []color.RGBA) color.RGBA {
-
-	m.options = NewRBFMapper()
 	return rbfInterpolation(original, palette, m.options.Sigma)
 }
 

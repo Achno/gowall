@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/gif"
 	"math"
 	"os"
 	"path/filepath"
@@ -19,6 +20,8 @@ import (
 var clutMutex sync.Mutex
 
 const (
+	clutLevel = 8
+
 	ModePalette = "palette" // move every color toward the theme's colors, lightness included
 	ModeShading = "shading" // the theme's colors, but every pixel keeps its own lightness
 	ModeMono    = "mono"    // one color in all its shades, every pixel keeps its own lightness
@@ -33,60 +36,91 @@ type ThemeConverter struct {
 	Mode  string // ModePalette when empty
 	Color string // the hex color ModeMono uses
 
-	// the CLUT of ModeShading and ModeMono, built once in memory and shared by every image of the conversion
+	// Each conversion shares a single read-only CLUT across all inputs.
 	once sync.Once
 	clut *image.RGBA
 	err  error
 }
 
 func (themeConv *ThemeConverter) Process(img image.Image, theme string, format string) (image.Image, types.ImageMetadata, error) {
-	level := 8
-
-	if themeConv.Mode == ModeMono {
-		clut, err := themeConv.buildOnce(func() (*image.RGBA, error) {
-			seed, err := cpkg.HexToRGBA(themeConv.Color)
-			if err != nil {
-				return nil, fmt.Errorf("while parsing the mono color %s: %w", themeConv.Color, err)
-			}
-			return haldclut.MonoCLUT(seed, level), nil
-		})
+	if config.GowallConfig.ColorCorrectionBackend == "nn" && themeConv.Mode != ModeShading && themeConv.Mode != ModeMono {
+		selectedTheme, err := SelectTheme(theme)
 		if err != nil {
-			return nil, types.ImageMetadata{}, err
+			return nil, types.ImageMetadata{}, fmt.Errorf("%w %s", err, theme)
 		}
-		return haldclut.ApplyCLUT(pixels.ToRGBA(img), clut, level), types.ImageMetadata{}, nil
+		newImg, err := NearestNeighbour(img, selectedTheme)
+		return newImg, types.ImageMetadata{}, err
+	}
+
+	themeConv.once.Do(func() {
+		themeConv.clut, themeConv.err = themeConv.buildCLUT(theme)
+	})
+	if themeConv.err != nil {
+		return nil, types.ImageMetadata{}, themeConv.err
+	}
+	return haldclut.ApplyCLUT(pixels.ToRGBA(img), themeConv.clut, clutLevel), types.ImageMetadata{}, nil
+}
+
+// processGIF recolors the color tables, leaving the pixel indices and animation intact.
+func (themeConv *ThemeConverter) processGIF(g *gif.GIF, theme string) error {
+	// DecodeAll can share the global palette across frames. Edit each backing
+	// slice only once, including the global table used for the background.
+	palettes := make(map[*color.Color]color.Palette)
+	if global, ok := g.Config.ColorModel.(color.Palette); ok && len(global) > 0 {
+		palettes[&global[0]] = global
+	}
+	for _, frame := range g.Image {
+		palettes[&frame.Palette[0]] = frame.Palette
+	}
+
+	// Local palettes often repeat the same colors with a different transparent
+	// index. Map each distinct RGBA value once using the still-image converter.
+	indices := make(map[color.RGBA]int)
+	for _, palette := range palettes {
+		for _, c := range palette {
+			rgba := cpkg.RGBA8(c)
+			if _, seen := indices[rgba]; !seen {
+				indices[rgba] = len(indices)
+			}
+		}
+	}
+	colors := image.NewRGBA(image.Rect(0, 0, len(indices), 1))
+	for c, i := range indices {
+		colors.SetRGBA(i, 0, c)
+	}
+	converted, _, err := themeConv.Process(colors, theme, "")
+	if err != nil {
+		return err
+	}
+	for _, palette := range palettes {
+		for i, c := range palette {
+			palette[i] = converted.At(indices[cpkg.RGBA8(c)], 0)
+		}
+	}
+	return nil
+}
+
+func (themeConv *ThemeConverter) buildCLUT(theme string) (*image.RGBA, error) {
+	if themeConv.Mode == ModeMono {
+		seed, err := cpkg.HexToRGBA(themeConv.Color)
+		if err != nil {
+			return nil, fmt.Errorf("while parsing the mono color %s: %w", themeConv.Color, err)
+		}
+		return haldclut.MonoCLUT(seed, clutLevel), nil
 	}
 
 	selectedTheme, err := SelectTheme(theme)
 	if err != nil {
-		return nil, types.ImageMetadata{}, fmt.Errorf("%w %s", err, theme)
+		return nil, fmt.Errorf("%w %s", err, theme)
 	}
-
-	if config.GowallConfig.ColorCorrectionBackend == "nn" && themeConv.Mode != ModeShading {
-		newimg, err := NearestNeighbour(img, selectedTheme)
-		if err != nil {
-			return nil, types.ImageMetadata{}, err
-		}
-		return newimg, types.ImageMetadata{}, nil
-	}
-
-	clut, err := GetOrCreateCLUT(theme, selectedTheme, level)
+	clut, err := GetOrCreateCLUT(theme, selectedTheme, clutLevel)
 	if err != nil {
-		return nil, types.ImageMetadata{}, err
+		return nil, err
 	}
 	if themeConv.Mode == ModeShading {
-		clut, _ = themeConv.buildOnce(func() (*image.RGBA, error) { return haldclut.KeepShading(clut, level), nil })
+		return haldclut.KeepShading(clut, clutLevel), nil
 	}
-	rgba := pixels.ToRGBA(img)
-	newImg := haldclut.ApplyCLUT(rgba, clut, level)
-
-	return newImg, types.ImageMetadata{}, nil
-}
-
-// buildOnce runs build on the first call and returns its result on every call, so the CLUT of ModeShading or
-// ModeMono is built once in memory and shared by every image of the conversion
-func (themeConv *ThemeConverter) buildOnce(build func() (*image.RGBA, error)) (*image.RGBA, error) {
-	themeConv.once.Do(func() { themeConv.clut, themeConv.err = build() })
-	return themeConv.clut, themeConv.err
+	return clut, nil
 }
 
 // GetOrCreateCLUT loads the theme's CLUT from the cluts folder, generating and saving it first if it isn't there
@@ -110,7 +144,7 @@ func GetOrCreateCLUT(theme string, selectedTheme Theme, level int) (*image.RGBA,
 			clutMutex.Unlock()
 			return nil, fmt.Errorf("could not generate Identity CLUT")
 		}
-		mapper := &haldclut.RBFMapper{}
+		mapper := haldclut.NewRBFMapper()
 		palette, err := cpkg.ToRGBA(selectedTheme.Colors)
 		if err != nil {
 			clutMutex.Unlock()

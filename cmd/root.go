@@ -33,26 +33,18 @@ func openImageInViewer(cmd *cobra.Command, flags config.GlobalSubCommandFlags, a
 		return
 	}
 
-	if isInputBatch(shared) && !imageio.IsMultiInputSingleOutputCommand(cmd.Name()) {
+	if isInputBatch(flags) && !imageio.IsMultiInputSingleOutputCommand(cmd.Name()) {
 		return
 	}
 
+	ext := strings.ToLower(filepath.Ext(path))
 	//TODO: honestly pretty hacky way to put it here, might want to refactor to before,after hooks or some shi
-	saveLastRun(cmd, args, path)
-
-	if cmd.Flags().Changed("preview") {
-		config.GowallConfig.EnableImagePreviewing = flags.PreviewFlag == "true"
+	if !config.SupportedVideoExtensions[ext] {
+		saveLastRun(cmd, args, path)
 	}
 
-	var err error
-	if strings.EqualFold(filepath.Ext(path), ".gif") {
-		err = image.OpenGifInViewer(path)
-	} else {
-		err = image.OpenImageInViewer(path)
-	}
-
-	if err != nil {
-		logger.Error("Error opening image: ", err)
+	if err := image.Preview(cmd.Context(), path, flags.PreviewFlag); err != nil {
+		logger.Error("Error opening preview: ", err)
 	}
 }
 
@@ -124,9 +116,9 @@ func (f *GlobalFlagBuilder) WithOutput() *GlobalFlagBuilder {
 	return f
 }
 
-// WithPreview adds the --preview flag to enable or disable image previewing.
+// WithPreview adds the --preview flag to override the configured preview mode.
 func (f *GlobalFlagBuilder) WithPreview() *GlobalFlagBuilder {
-	f.cmd.PersistentFlags().StringVar(&shared.PreviewFlag, "preview", "", "Usage: --preview true/false enables or disables image previewing (overrides config)")
+	f.cmd.PersistentFlags().StringVar(&shared.PreviewFlag, "preview", "", "Use automatic previews (true) or skip them (false). Overrides Preview.Images, Preview.GIFs or Preview.Videos in config.yml")
 	return f
 }
 
@@ -186,7 +178,7 @@ var rootCmd = &cobra.Command{
 			path, err := imageio.SaveUrlAsImg(url)
 			utils.HandleError(err)
 			utils.Spinner.Stop()
-			err = image.OpenImageInViewer(path)
+			err = image.Preview(cmd.Context(), path, "")
 			utils.HandleError(err)
 
 			ok := utils.Confirm("Do you want to download this image?")

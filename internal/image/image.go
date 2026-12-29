@@ -1,21 +1,20 @@
 package image
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"image"
-	"os"
-	"os/exec"
+	"image/gif"
+	"io"
 	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
 
-	"github.com/Achno/gowall/config"
 	imageio "github.com/Achno/gowall/internal/image_io"
 	"github.com/Achno/gowall/internal/logger"
 	types "github.com/Achno/gowall/internal/types"
-	"github.com/Achno/gowall/terminal"
 	"github.com/Achno/gowall/utils"
 	_ "github.com/gen2brain/avif"
 	_ "golang.org/x/image/webp"
@@ -24,6 +23,11 @@ import (
 // ImageProcessor accepts a single input and processes it into a single output (e.g., png, jpg)
 type ImageProcessor interface {
 	Process(image.Image, string, string) (image.Image, types.ImageMetadata, error)
+}
+
+// indexedGIFProcessor can edit a GIF in place before its frames are composited.
+type indexedGIFProcessor interface {
+	processGIF(*gif.GIF, string) error
 }
 
 // MultiImageProcessor accepts multiple inputs and processes them into a single output (e.g.,gif)
@@ -43,98 +47,61 @@ func (p *NoOpImageProcessor) Process(img image.Image, options string, format str
 	return img, types.ImageMetadata{}, nil
 }
 
-// OpenGifInViewer previews GIFs only in Kitty via `kitty icat`, other terminals can't play them so they are skipped.
-func OpenGifInViewer(filePath string) error {
-	if !config.GowallConfig.EnableImagePreviewing || !terminal.IsKittyTerminalRunning() {
-		return nil
-	}
-
-	cmd := exec.Command("kitty", "icat", "--image-id", config.GifPreviewImageID, filePath)
-	cmd.Stdout = os.Stdout
-
-	return cmd.Run()
-}
-
-// Opens the image on the default viewing application of every operating system.
-// or in the terminal for kitty,wezterm,ghostty and konsole
-func OpenImageInViewer(filePath string) error {
-	if !config.GowallConfig.EnableImagePreviewing {
-		return nil
-	}
-	var cmd *exec.Cmd
-
-	if config.GowallConfig.ImagePreviewBackend == "chafa" {
-		if ok := terminal.HasChafa(); !ok {
-			return fmt.Errorf("you specified `chafa` in ImagePreviewBackend but gowall could not find chafa in your $PATH,ensure chafa is installed")
-		}
-
-		cmd = exec.Command("chafa", filePath)
-		cmd.Stdout = os.Stdout
-
-		return cmd.Run()
-	}
-
-	if terminal.IsKittyTerminalRunning() {
-		cmd = exec.Command("kitty", "icat", filePath)
-		cmd.Stdout = os.Stdout
-
-		return cmd.Run()
-	}
-
-	supportsInlineKittyGraphics := terminal.IsKonsoleTerminalRunning() || terminal.IsGhosttyTerminalRunning() || terminal.IsRexTerminalRunning()
-
-	if supportsInlineKittyGraphics && terminal.HasIcat() && !config.GowallConfig.InlineImagePreview {
-		cmd = exec.Command("kitty", "icat", filePath)
-		cmd.Stdout = os.Stdout
-
-		return cmd.Run()
-	}
-
-	if supportsInlineKittyGraphics && config.GowallConfig.InlineImagePreview {
-		return terminal.RenderKittyImg(filePath)
-	}
-
-	if terminal.IsWeztermTerminalRunning() {
-		cmd = exec.Command("wezterm", "imgcat", filePath)
-		cmd.Stdout = os.Stdout
-
-		return cmd.Run()
-	}
-
-	switch runtime.GOOS {
-
-	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", filePath)
-	case "darwin":
-		cmd = exec.Command("open", filePath)
-	case "linux", "freebsd", "openbsd":
-		cmd = exec.Command("xdg-open", filePath)
-
-	default:
-		return fmt.Errorf("unsupported platform")
-	}
-
-	return cmd.Start()
-}
-
 // CompletionFunc is called after each image is processed and saved
 type CompletionFunc func(outputPath string, remaining int)
 
 // ProcessOptions contains options for ProcessImgs
 type ProcessOptions struct {
+	Context    context.Context
 	Theme      string
 	OnComplete CompletionFunc // nil = default behavior
 }
 
-// Processes the image depending on a processor that impliments the "ImageProcessor" interface.
-// Images are processed concurrently, at most one per CPU so a big batch doesn't decode every image into memory at once.
+func process(ctx context.Context, processor ImageProcessor, op imageio.ImageIO, theme string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if imageio.IsVideoInput(op.ImageInput) {
+		return processVideo(ctx, processor, op, theme)
+	}
+
+	var result image.Image
+	var metadata types.ImageMetadata
+	if p, ok := processor.(indexedGIFProcessor); ok && strings.EqualFold(op.Format, "gif") {
+		g, err := imageio.LoadGIF(op.ImageInput)
+		if err != nil {
+			return err
+		}
+		if err := p.processGIF(g, theme); err != nil {
+			return err
+		}
+		metadata.EncoderFunction = func(w io.Writer, _ image.Image) error {
+			return gif.EncodeAll(w, g)
+		}
+	} else {
+		img, err := imageio.LoadImage(op.ImageInput)
+		if err != nil {
+			return err
+		}
+		result, metadata, err = processor.Process(img, theme, op.Format)
+		if err != nil {
+			return err
+		}
+	}
+	return imageio.SaveImage(result, op.ImageOutput, op.Format, metadata)
+}
+
+// ProcessImgs runs at most one image per CPU and one video at a time.
 func ProcessImgs(processor ImageProcessor, imageOps []imageio.ImageIO, opts ProcessOptions) ([]string, error) {
+	if len(imageOps) == 0 {
+		return nil, errors.New("no files to process")
+	}
+
 	var wg sync.WaitGroup
 	remaining := int32(len(imageOps))
 	errChan := make(chan error, len(imageOps))
 	var processedImagesFilePaths []string
 	var pathsMutex sync.Mutex
-	sem := make(chan struct{}, runtime.GOMAXPROCS(0))
 
 	// optionally specify a temporary theme via json file in runtime.
 	// Loaded once before the goroutines start, as loading it adds it to the global themes map
@@ -147,46 +114,47 @@ func ProcessImgs(processor ImageProcessor, imageOps []imageio.ImageIO, opts Proc
 		}
 	}
 
-	// Load the image
-	for index, imageOp := range imageOps {
+	ctx := opts.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	imageSlots := make(chan struct{}, runtime.GOMAXPROCS(0))
+	var videoMu sync.Mutex
+	for _, op := range imageOps {
 		wg.Add(1)
-		go func(i int, imgProcessor ImageProcessor, currentImgOp imageio.ImageIO) {
+		go func() {
 			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-
-			img, err := imageio.LoadImage(currentImgOp.ImageInput)
-			if err != nil {
-				errChan <- fmt.Errorf("while loading image: %w", err)
-				return
+			var err error
+			if imageio.IsVideoInput(op.ImageInput) {
+				videoMu.Lock()
+				err = process(ctx, processor, op, theme)
+				videoMu.Unlock()
+			} else {
+				imageSlots <- struct{}{}
+				err = process(ctx, processor, op, theme)
+				<-imageSlots
 			}
-			// Process the image
-			newImg, metadata, err := imgProcessor.Process(img, theme, currentImgOp.Format)
 			if err != nil {
-				errChan <- fmt.Errorf("while processing image: %w", err)
-				return
-			}
-
-			// Save the image
-			err = imageio.SaveImage(newImg, currentImgOp.ImageOutput, currentImgOp.Format, metadata)
-			if err != nil {
-				errChan <- fmt.Errorf("while saving image: %w in %s", err, currentImgOp.ImageOutput)
+				errChan <- fmt.Errorf("while processing %s: %w", op.ImageInput, err)
 				return
 			}
 			remainingCount := atomic.AddInt32(&remaining, -1)
 			if opts.OnComplete != nil {
-				opts.OnComplete(currentImgOp.ImageOutput.String(), int(remainingCount))
+				opts.OnComplete(op.ImageOutput.String(), int(remainingCount))
 			} else {
 				// Default completion message
-				logger.Printf("::: Image completed & saved in %s, %d Images left :::\n", currentImgOp.ImageOutput.String(), remainingCount)
+				logger.Printf("::: Saved in %s, %d files left :::", op.ImageOutput, remainingCount)
 			}
 			pathsMutex.Lock()
-			processedImagesFilePaths = append(processedImagesFilePaths, currentImgOp.ImageOutput.String())
+			processedImagesFilePaths = append(processedImagesFilePaths, op.ImageOutput.String())
 			pathsMutex.Unlock()
-		}(index, processor, imageOp)
+		}()
 	}
 	wg.Wait()
 	close(errChan)
+	if err := ctx.Err(); err != nil {
+		return processedImagesFilePaths, err
+	}
 
 	if len(errChan) > 0 {
 		// return <-errChan

@@ -5,8 +5,12 @@ package cmd
 
 import (
 	"fmt"
+	"os"
+	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/Achno/gowall/config"
 	cpkg "github.com/Achno/gowall/internal/backends/color"
@@ -20,8 +24,21 @@ import (
 func BuildConvertCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "convert [INPUT]",
-		Short: "Convert an img's color scheme",
-		Long:  `Convert an img's color scheme or its format ie from webp to png etc`,
+		Short: "Recolor images, animated GIFs and MP4 videos, or change an image's format",
+		Long: `Recolor an image or change its format. Theme and mono conversions keep GIFs
+animated. Choosing a still output format saves the first frame.
+When reading from stdin, use --format gif to keep the animation.
+
+Recolor SDR MP4 files with a theme or --mode mono. Requires FFmpeg with
+haldclut and libx264. Video is re-encoded as H.264 and audio tracks are copied.
+MP4s keep their format. Omit --format and use an .mp4 filename for --output
+when converting a single video. Batches write to an output directory.
+By default, single MP4 previews use mpv in terminals with Kitty graphics support.
+Press q to quit playback or use --preview false to skip it.`,
+		Example: `  gowall convert animation.gif -t catppuccin
+  gowall convert animation.gif -t nord --mode palette
+  gowall convert animation.gif --mode mono --color "#cba6f7"
+  gowall convert video.mp4 -t catppuccin --output themed.mp4`,
 		PreRunE: func(cmd *cobra.Command, args []string) error {
 			return ValidateParseConvertCmd(cmd, shared, args)
 		},
@@ -37,7 +54,7 @@ func BuildConvertCmd() *cobra.Command {
 	)
 
 	flags.StringVarP(&theme, "theme", "t", "", "Usage : --theme [ThemeName] or [PATH to Json file containing theme]")
-	flags.StringVarP(&shared.Format, "format", "f", "", "Usage : --format [image format] png,webp,jpg,jpeg")
+	flags.StringVarP(&shared.Format, "format", "f", "", "Image output format (png, webp, jpg, jpeg, avif, or gif when recoloring a GIF)")
 	flags.StringSliceVarP(&colorPair, "replace", "r", nil, "Usage: --replace #FromColor,#ToColor")
 	flags.StringVarP(&mode, "mode", "m", image.ModeShading, "Usage: --mode "+strings.Join(image.ListThemeConverterModes(), "|")+", shading keeps every pixel's lightness and takes the --theme colors, palette moves every color toward the --theme colors, lightness included, mono keeps the lightness and uses one --color")
 	flags.StringVarP(&monoColor, "color", "c", "", "Usage: --mode mono --color #cba6f7, the color mono mode uses")
@@ -97,10 +114,14 @@ func RunConvertCmd(cmd *cobra.Command, args []string) {
 		processor = &image.NoOpImageProcessor{}
 	}
 
-	logger.Print("Processing images...")
+	logger.Print("Processing files...")
+	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	defer cmd.SetContext(cmd.Context())
+	cmd.SetContext(ctx)
 	processedImages, err := image.ProcessImgs(processor, imageOps, image.ProcessOptions{
-		Theme:      theme,
-		OnComplete: nil,
+		Context: ctx,
+		Theme:   theme,
 	})
 	utils.HandleError(err, "Error")
 
@@ -110,6 +131,28 @@ func RunConvertCmd(cmd *cobra.Command, args []string) {
 func ValidateParseConvertCmd(cmd *cobra.Command, flags config.GlobalSubCommandFlags, args []string) error {
 	if err := validateInput(flags, args); err != nil {
 		return err
+	}
+
+	inputs := flags.InputFiles
+	if !isInputBatch(flags) {
+		inputs = args[:1]
+		video := strings.EqualFold(filepath.Ext(args[0]), ".mp4")
+		if video && imageio.IsStdoutOutput(flags, args) {
+			return fmt.Errorf("MP4 output requires an .mp4 file")
+		}
+		if out := flags.OutputDestination; out != "" && video != strings.EqualFold(filepath.Ext(out), ".mp4") {
+			return fmt.Errorf("MP4 recoloring requires an .mp4 input and an .mp4 output")
+		}
+	}
+	if strings.EqualFold(flags.Format, "mp4") {
+		return fmt.Errorf("omit --format for MP4 files, videos keep their .mp4 extension")
+	}
+	if cmd.Flags().Changed("format") {
+		for _, path := range inputs {
+			if strings.EqualFold(filepath.Ext(path), ".mp4") {
+				return fmt.Errorf("cannot use --format with an .mp4 input")
+			}
+		}
 	}
 
 	theme, _ := cmd.Flags().GetString("theme")

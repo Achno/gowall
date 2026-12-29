@@ -89,16 +89,16 @@ func OpenImageInViewer(filePath string) error {
 		return cmd.Run()
 	}
 
-	isKonsoleOrGhostty := terminal.IsKonsoleTerminalRunning() || terminal.IsGhosttyTerminalRunning()
+	supportsInlineKittyGraphics := terminal.IsKonsoleTerminalRunning() || terminal.IsGhosttyTerminalRunning() || terminal.IsRexTerminalRunning()
 
-	if isKonsoleOrGhostty && terminal.HasIcat() && !config.GowallConfig.InlineImagePreview {
+	if supportsInlineKittyGraphics && terminal.HasIcat() && !config.GowallConfig.InlineImagePreview {
 		cmd = exec.Command("kitty", "icat", filePath)
 		cmd.Stdout = os.Stdout
 
 		return cmd.Run()
 	}
 
-	if isKonsoleOrGhostty && config.GowallConfig.InlineImagePreview {
+	if supportsInlineKittyGraphics && config.GowallConfig.InlineImagePreview {
 		return terminal.RenderKittyImg(filePath)
 	}
 

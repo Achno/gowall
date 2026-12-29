@@ -8,7 +8,11 @@ import (
 
 // SupportsKittyGraphics reports whether the terminal supports the Kitty graphics protocol.
 func SupportsKittyGraphics() bool {
-	return IsKittyTerminalRunning() || IsWeztermTerminalRunning() || IsKonsoleTerminalRunning() || IsGhosttyTerminalRunning()
+	return IsKittyTerminalRunning() ||
+		IsWeztermTerminalRunning() ||
+		IsKonsoleTerminalRunning() ||
+		IsGhosttyTerminalRunning() ||
+		IsRexTerminalRunning()
 }
 
 // Checks if the terminal using gowall is the kitty terminal emulator
@@ -48,6 +52,17 @@ func IsWeztermTerminalRunning() bool {
 	terminal := os.Getenv("TERM")
 
 	if terminal == "xterm-256color" && os.Getenv("TERM_PROGRAM") == "WezTerm" {
+		return true
+	}
+	return false
+}
+
+// Checks if the running terminal is Rex
+func IsRexTerminalRunning() bool {
+
+	terminal := os.Getenv("TERM")
+
+	if terminal == "xterm-256color" && os.Getenv("TERM_PROGRAM") == "rex" {
 		return true
 	}
 	return false
